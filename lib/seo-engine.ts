@@ -1,9 +1,10 @@
 import { SEOMetadata, SEOCheckResult } from "./types";
 
-export function analyzeSEO(meta: Partial<SEOMetadata>, bodyText = ""): SEOCheckResult {
-  const title = (meta.title || "").trim();
-  const desc = (meta.description || "").trim();
-  const keyword = (meta.focusKeyword || "").trim().toLowerCase();
+export function analyzeSEO(meta?: Partial<SEOMetadata> | null, bodyText = ""): SEOCheckResult {
+  const safeMeta = meta || {};
+  const title = (safeMeta.title || "").trim();
+  const desc = (safeMeta.description || "").trim();
+  const keyword = (safeMeta.focusKeyword || "").trim().toLowerCase();
 
   const suggestions: string[] = [];
   let score = 100;

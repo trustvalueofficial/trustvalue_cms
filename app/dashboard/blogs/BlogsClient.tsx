@@ -17,11 +17,14 @@ import {
   Eye,
   MessageSquare,
   ExternalLink,
+  EyeOff,
+  Globe,
   Zap,
   RotateCcw,
 } from "lucide-react";
 import { BlogPost, ContentStatus } from "../../../lib/types";
 import { analyzeSEO } from "../../../lib/seo-engine";
+import { FRONTEND_URL } from "../../../lib/config";
 
 interface Props {
   initialBlogs: BlogPost[];
@@ -30,6 +33,7 @@ interface Props {
 type StatusTab = "all" | "published" | "scheduled" | "draft";
 
 export function BlogsClient({ initialBlogs }: Props) {
+  const [blogs, setBlogs] = useState<BlogPost[]>(initialBlogs);
   const [query, setQuery] = useState("");
   const [selectedSector, setSelectedSector] = useState("all");
   const [selectedCategory, setSelectedCategory] = useState("all");
@@ -40,16 +44,16 @@ export function BlogsClient({ initialBlogs }: Props) {
 
   // Status counts
   const counts = useMemo(() => {
-    const all = initialBlogs.length;
-    const published = initialBlogs.filter((b) => b.status === "published").length;
-    const scheduled = initialBlogs.filter((b) => b.status === "scheduled").length;
-    const drafts = initialBlogs.filter((b) => b.status === "draft").length;
+    const all = blogs.length;
+    const published = blogs.filter((b) => b.status === "published").length;
+    const scheduled = blogs.filter((b) => b.status === "scheduled").length;
+    const drafts = blogs.filter((b) => b.status === "draft").length;
     return { all, published, scheduled, drafts };
-  }, [initialBlogs]);
+  }, [blogs]);
 
   // Filter articles
   const filtered = useMemo(() => {
-    return initialBlogs.filter((b) => {
+    return blogs.filter((b) => {
       const matchesQuery =
         !query ||
         b.title.toLowerCase().includes(query.toLowerCase()) ||
@@ -65,17 +69,46 @@ export function BlogsClient({ initialBlogs }: Props) {
         (statusTab === "draft" && (b.status === "draft" || b.status === "in_review"));
       return matchesQuery && matchesSector && matchesCategory && matchesStatus;
     });
-  }, [initialBlogs, query, selectedSector, selectedCategory, statusTab]);
+  }, [blogs, query, selectedSector, selectedCategory, statusTab]);
 
   // Pagination
   const totalPages = Math.max(1, Math.ceil(filtered.length / perPage));
   const paginatedBlogs = filtered.slice((page - 1) * perPage, page * perPage);
 
   // Scheduled articles info
-  const scheduledBlogs = initialBlogs
+  const scheduledBlogs = blogs
     .filter((b) => b.status === "scheduled")
     .sort((a, b) => (a.publishedAt || "").localeCompare(b.publishedAt || ""));
   const nextScheduled = scheduledBlogs[0];
+
+  const handleDeleteOne = async (slug: string, title: string) => {
+    if (!confirm(`Are you sure you want to delete article "${title}"?`)) return;
+    try {
+      await fetch(`/api/v1/blogs/${slug}`, { method: "DELETE" });
+      setBlogs((prev) => prev.filter((b) => b.slug !== slug));
+    } catch (e: any) {
+      alert("Failed to delete article: " + e.message);
+    }
+  };
+
+  const handleToggleStatus = async (blog: BlogPost) => {
+    const nextStatus = blog.status === "published" ? "draft" : "published";
+    const updated = {
+      ...blog,
+      status: nextStatus,
+      publishedAt: nextStatus === "published" ? blog.publishedAt || new Date().toISOString() : blog.publishedAt,
+    };
+    try {
+      await fetch(`/api/v1/blogs/${blog.slug}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(updated),
+      });
+      setBlogs((prev) => prev.map((b) => (b.slug === blog.slug ? { ...b, status: nextStatus } : b)));
+    } catch (e: any) {
+      alert("Failed to update status: " + e.message);
+    }
+  };
   const dueCount = scheduledBlogs.filter(
     (b) => b.publishedAt && new Date(b.publishedAt) <= new Date()
   ).length;
@@ -347,7 +380,7 @@ export function BlogsClient({ initialBlogs }: Props) {
           <tbody>
             {paginatedBlogs.length > 0 ? (
               paginatedBlogs.map((blog, idx) => {
-                const seoAnalysis = analyzeSEO(blog.seo, blog.body);
+                const seoAnalysis = analyzeSEO(blog.seo || { title: blog.title, description: blog.summary }, blog.body || "");
                 const scoreColor =
                   seoAnalysis.score >= 80
                     ? "var(--accent-emerald)"
@@ -528,50 +561,66 @@ export function BlogsClient({ initialBlogs }: Props) {
                     {/* Actions */}
                     <td>
                       <div className="action-row">
-                        {blog.status === "scheduled" && (
+                        {/* Publish / Unpublish Toggle */}
+                        {blog.status === "published" ? (
                           <button
+                            type="button"
                             className="btn btn-xs btn-secondary"
                             style={{
-                              color: "var(--accent-teal)",
+                              color: "var(--accent-amber)",
                               fontWeight: 600,
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "4px",
                             }}
-                            title="Publish Now"
+                            onClick={() => handleToggleStatus(blog)}
+                            title="Unpublish (Move to Draft)"
                           >
-                            <Zap size={12} /> Publish Now
+                            <EyeOff size={11} /> Unpublish
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn btn-xs btn-secondary"
+                            style={{
+                              color: "var(--accent-emerald)",
+                              fontWeight: 600,
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "4px",
+                            }}
+                            onClick={() => handleToggleStatus(blog)}
+                            title="Publish Live Immediately"
+                          >
+                            <Globe size={11} /> Publish
                           </button>
                         )}
+
                         {blog.status === "published" && (
-                          <>
-                            <button
-                              className="btn btn-xs btn-secondary"
-                              title={
-                                blog.indexedAt
-                                  ? "Re-Index on Google"
-                                  : "Submit to Google Indexing"
-                              }
-                            >
-                              <RotateCcw size={12} />{" "}
-                              {blog.indexedAt ? "Re-Index" : "Index"}
-                            </button>
-                            <a
-                              href={`/blog/${blog.slug}`}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="btn btn-xs btn-secondary"
-                            >
-                              View <ExternalLink size={11} />
-                            </a>
-                          </>
+                          <a
+                            href={`${FRONTEND_URL}/blog/${blog.slug}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="btn btn-xs btn-secondary"
+                            title="View on Frontend"
+                          >
+                            <ExternalLink size={11} />
+                          </a>
                         )}
+
                         <Link
                           href={`/dashboard/blogs/${blog.slug}`}
                           className="btn btn-xs btn-secondary"
+                          style={{ fontWeight: 600 }}
                         >
                           Edit
                         </Link>
+
                         <button
+                          type="button"
                           className="btn btn-xs btn-outline-danger"
-                          title="Delete"
+                          title="Delete Article"
+                          onClick={() => handleDeleteOne(blog.slug, blog.title)}
                         >
                           <Trash2 size={12} />
                         </button>

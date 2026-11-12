@@ -1,3 +1,5 @@
+import { FRONTEND_URL } from "./config";
+
 export interface RevalidationPayload {
   entityType: "sector" | "blog" | "category" | "provider" | "offering";
   slug: string;
@@ -7,7 +9,7 @@ export interface RevalidationPayload {
 
 export async function triggerFrontendRevalidation(
   payload: RevalidationPayload,
-  frontendUrl = process.env.FRONTEND_URL || "http://localhost:3000"
+  frontendUrl = FRONTEND_URL
 ): Promise<{ success: boolean; status: number; message: string }> {
   const secret = process.env.REVALIDATION_SECRET || "tv_reval_secret_dev";
   const endpoint = `${frontendUrl}/api/revalidate`;

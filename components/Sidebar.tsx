@@ -6,6 +6,7 @@ import { useState, useEffect } from "react";
 import { ExternalLink, ChevronRight, Sparkles, LayoutDashboard } from "lucide-react";
 import { getCurrentUser, setCurrentUser, DEMO_USERS } from "../lib/auth";
 import { CMSUser, Role } from "../lib/types";
+import { FRONTEND_URL } from "../lib/config";
 import { CMS_MODULES, MODULE_GROUPS, ICON_MAP, hasModuleAccess, ModuleGroup } from "../config/modules";
 
 export function Sidebar() {
@@ -208,7 +209,7 @@ export function Sidebar() {
             Frontend Production
           </div>
           <a
-            href="http://localhost:3000"
+            href={FRONTEND_URL}
             target="_blank"
             rel="noreferrer"
             style={{

@@ -40,8 +40,10 @@ export interface CategoryNode {
 }
 
 export interface FAQItem {
-  q: string;
-  a: string;
+  question?: string;
+  answer?: string;
+  q?: string;
+  a?: string;
 }
 
 export interface BlogCategory {

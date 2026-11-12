@@ -11,6 +11,10 @@ import {
   Save,
   Calendar,
   Eye,
+  EyeOff,
+  Globe,
+  ExternalLink,
+  CheckCircle2,
   Image,
   Link2,
   Sparkles,
@@ -19,6 +23,7 @@ import { BlogPost, ContentStatus, SEOMetadata, FAQItem } from "../../../../lib/t
 import { getCurrentUser } from "../../../../lib/auth";
 import { SeoInspector } from "../../../../components/SeoInspector";
 import { analyzeSEO } from "../../../../lib/seo-engine";
+import { FRONTEND_URL } from "../../../../lib/config";
 
 interface Props {
   initialPost: BlogPost | null;
@@ -48,13 +53,21 @@ export function BlogEditorClient({ initialPost, slug }: Props) {
   const isNew = slug === "new";
 
   const [post, setPost] = useState<BlogPost>(() => {
-    if (initialPost) return initialPost;
+    if (initialPost) {
+      const normalizedFaqs = (initialPost.faqData || []).map((f) => ({
+        q: f.q || f.question || "",
+        a: f.a || f.answer || "",
+        question: f.question || f.q || "",
+        answer: f.answer || f.a || "",
+      }));
+      return { ...initialPost, faqData: normalizedFaqs };
+    }
     return {
       slug: "new-regulatory-guide",
       title: "New Consumer Regulatory Guide & Analysis",
       sector: "insurance",
       readTime: "5 min read",
-      summary: "Clear executive summary detailing regulatory safeguards, consumer rights, and circular precedents.",
+      summary: "",
       directAnswer: "",
       body: "### 1. Regulatory Context\n\nEnter detailed analysis here with citations from statutory records.\n\n### 2. Key Actionable Safeguards\n- Point A\n- Point B\n- Point C",
       status: "draft",
@@ -139,9 +152,17 @@ export function BlogEditorClient({ initialPost, slug }: Props) {
     handleFieldChange("faqData", [...(post.faqData || []), { q: "", a: "" }]);
   };
 
-  const updateFaq = (idx: number, field: keyof FAQItem, val: string) => {
+  const updateFaq = (idx: number, field: "q" | "a", val: string) => {
     const updated = [...(post.faqData || [])];
-    updated[idx] = { ...updated[idx], [field]: val };
+    const item = { ...updated[idx] };
+    if (field === "q") {
+      item.q = val;
+      item.question = val;
+    } else {
+      item.a = val;
+      item.answer = val;
+    }
+    updated[idx] = item;
     handleFieldChange("faqData", updated);
   };
 
@@ -164,9 +185,14 @@ export function BlogEditorClient({ initialPost, slug }: Props) {
 
   const handleSave = async (targetStatus?: ContentStatus) => {
     setIsSaving(true);
+    const finalStatus = targetStatus || post.status;
     const updatedPost: BlogPost = {
       ...post,
-      status: targetStatus || post.status,
+      status: finalStatus,
+      publishedAt:
+        finalStatus === "published"
+          ? post.publishedAt || new Date().toISOString()
+          : post.publishedAt,
       author: post.author || currentUser.name,
       updatedAt: new Date().toISOString(),
     };
@@ -374,6 +400,21 @@ export function BlogEditorClient({ initialPost, slug }: Props) {
             </div>
 
             <div className="form-group" style={{ marginBottom: 0 }}>
+              <label>Executive Summary / Lead Paragraph (Italic highlight below Key Takeaway & on Blog Cards)</label>
+              <textarea
+                rows={2}
+                value={post.summary || ""}
+                onChange={(e) => handleFieldChange("summary", e.target.value)}
+                className="input-field"
+                placeholder="Provide an executive summary / lead paragraph or leave blank..."
+                style={{ fontFamily: "inherit" }}
+              />
+              <small style={{ color: "var(--text-muted)", fontSize: "11px" }}>
+                Renders directly under the Direct Statutory Key Takeaway card with the orange accent border.
+              </small>
+            </div>
+
+            <div className="form-group" style={{ marginBottom: 0 }}>
               <label>Full In-Depth Content & Analysis (HTML supported) *</label>
               <textarea
                 rows={18}
@@ -423,7 +464,7 @@ export function BlogEditorClient({ initialPost, slug }: Props) {
                     <input
                       type="text"
                       className="input-field"
-                      value={faq.q}
+                      value={faq.q || (faq as any).question || ""}
                       onChange={(e) => updateFaq(idx, "q", e.target.value)}
                       placeholder="e.g. Can insurers reject a claim after 3 years?"
                     />
@@ -433,7 +474,7 @@ export function BlogEditorClient({ initialPost, slug }: Props) {
                     <textarea
                       className="input-field"
                       rows={2}
-                      value={faq.a}
+                      value={faq.a || (faq as any).answer || ""}
                       onChange={(e) => updateFaq(idx, "a", e.target.value)}
                       placeholder="Provide a clear, concise answer..."
                       style={{ fontFamily: "inherit" }}
@@ -495,7 +536,42 @@ export function BlogEditorClient({ initialPost, slug }: Props) {
         <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
           {/* Publishing Options Card */}
           <div className="card" style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-            <h3 style={{ fontSize: "15px", fontWeight: 700 }}>Publishing Options</h3>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+              <h3 style={{ fontSize: "15px", fontWeight: 700, margin: 0 }}>Publishing Options</h3>
+              {post.status === "published" ? (
+                <span style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "5px",
+                  fontSize: "11px",
+                  fontWeight: 700,
+                  color: "#10b981",
+                  background: "rgba(16, 185, 129, 0.12)",
+                  border: "1px solid rgba(16, 185, 129, 0.3)",
+                  padding: "3px 8px",
+                  borderRadius: "9999px",
+                }}>
+                  <span style={{ width: "6px", height: "6px", borderRadius: "50%", background: "#10b981" }} />
+                  LIVE
+                </span>
+              ) : (
+                <span style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "5px",
+                  fontSize: "11px",
+                  fontWeight: 700,
+                  color: "#f59e0b",
+                  background: "rgba(245, 158, 11, 0.12)",
+                  border: "1px solid rgba(245, 158, 11, 0.3)",
+                  padding: "3px 8px",
+                  borderRadius: "9999px",
+                }}>
+                  <span style={{ width: "6px", height: "6px", borderRadius: "50%", background: "#f59e0b" }} />
+                  {post.status === "draft" ? "DRAFT" : post.status.toUpperCase()}
+                </span>
+              )}
+            </div>
 
             <div className="form-group" style={{ marginBottom: 0 }}>
               <label>Status</label>
@@ -576,51 +652,139 @@ export function BlogEditorClient({ initialPost, slug }: Props) {
 
             <hr style={{ border: "none", borderTop: "1px solid var(--border-subtle)", margin: "8px 0" }} />
 
-            {/* Save Button */}
-            <button
-              className="btn btn-primary"
-              style={{ width: "100%", padding: "12px", fontWeight: 600 }}
-              onClick={() => handleSave()}
-              disabled={isSaving}
-            >
-              {isSaving ? (
-                <>⏳ Saving...</>
-              ) : (
-                <><Save size={15} /> Save & Sync Cache</>
-              )}
-            </button>
+            {/* Dynamic Publishing & Edit Actions */}
+            <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+              {post.status === "published" ? (
+                <>
+                  {/* Save/Update Button */}
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    style={{
+                      width: "100%",
+                      padding: "12px",
+                      fontWeight: 600,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: "8px",
+                    }}
+                    onClick={() => handleSave("published")}
+                    disabled={isSaving}
+                  >
+                    {isSaving ? <>⏳ Updating...</> : <><Save size={15} /> Save &amp; Update Changes</>}
+                  </button>
 
-            {/* Quick Status Actions */}
-            <div style={{ display: "flex", gap: "8px" }}>
-              {post.status !== "draft" && (
-                <button
-                  className="btn btn-secondary btn-sm"
-                  style={{ flex: 1 }}
-                  onClick={() => handleSave("draft")}
-                >
-                  Save as Draft
-                </button>
+                  {/* Unpublish Button */}
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    style={{
+                      width: "100%",
+                      padding: "10px",
+                      fontWeight: 600,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: "8px",
+                      background: "rgba(245, 158, 11, 0.12)",
+                      border: "1px solid rgba(245, 158, 11, 0.35)",
+                      color: "#fbbf24",
+                    }}
+                    onClick={() => handleSave("draft")}
+                    disabled={isSaving}
+                  >
+                    <EyeOff size={15} /> Unpublish (Move to Draft)
+                  </button>
+
+                  {/* View Live Article Link */}
+                  {!isNew && (
+                    <a
+                      href={`${FRONTEND_URL}/blog/${post.slug}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn btn-secondary"
+                      style={{
+                        width: "100%",
+                        padding: "9px",
+                        fontSize: "12px",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: "6px",
+                        color: "#94a3b8",
+                      }}
+                    >
+                      <ExternalLink size={13} /> View Live on Frontend
+                    </a>
+                  )}
+                </>
+              ) : (
+                <>
+                  {/* Publish Live Button */}
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    style={{
+                      width: "100%",
+                      padding: "12px",
+                      fontWeight: 600,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: "8px",
+                      background: "#10b981",
+                      borderColor: "#059669",
+                      color: "#ffffff",
+                    }}
+                    onClick={() => handleSave("published")}
+                    disabled={isSaving}
+                  >
+                    {isSaving ? <>⏳ Publishing...</> : <><Globe size={15} /> Publish Live</>}
+                  </button>
+
+                  {/* Save Draft Button */}
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    style={{
+                      width: "100%",
+                      padding: "10px",
+                      fontWeight: 600,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: "8px",
+                    }}
+                    onClick={() => handleSave("draft")}
+                    disabled={isSaving}
+                  >
+                    <Save size={15} /> Save Draft
+                  </button>
+                </>
               )}
-              {post.status !== "published" && (
+
+              {/* Delete Button */}
+              {!isNew && (
                 <button
-                  className="btn btn-success btn-sm"
-                  style={{ flex: 1 }}
-                  onClick={() => handleSave("published")}
+                  type="button"
+                  onClick={handleDelete}
+                  className="btn btn-outline-danger"
+                  style={{
+                    width: "100%",
+                    padding: "10px",
+                    fontWeight: 600,
+                    marginTop: "4px",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: "8px",
+                  }}
                 >
-                  Publish Now
+                  <Trash2 size={14} /> Delete This Article
                 </button>
               )}
             </div>
-
-            {!isNew && currentUser.role === "superadmin" && (
-              <button
-                onClick={handleDelete}
-                className="btn btn-outline-danger"
-                style={{ width: "100%", padding: "10px", fontWeight: 600 }}
-              >
-                <Trash2 size={14} /> Delete This Article
-              </button>
-            )}
           </div>
 
           {/* SERP Inspector */}

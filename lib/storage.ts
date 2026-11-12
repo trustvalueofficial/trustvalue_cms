@@ -2,25 +2,66 @@ import fs from "node:fs";
 import path from "node:path";
 import { SectorConfig, BlogPost, AuditEvent, Provider, Offering, ResolvedCategory } from "./types";
 
-// Determine content directory: statically scoped to avoid dynamic filesystem tracing
-function findContentDir(): string {
-  const localDir = path.join(process.cwd(), "content");
-  if (fs.existsSync(localDir)) {
-    return localDir;
-  }
-  const nestedCmsDir = path.join(process.cwd(), "cms", "content");
-  if (fs.existsSync(nestedCmsDir)) {
-    return nestedCmsDir;
-  }
-  if (!fs.existsSync(localDir)) {
-    fs.mkdirSync(localDir, { recursive: true });
-  }
-  return localDir;
+interface ContentDirs {
+  primary: string;
+  mirrors: string[];
 }
 
-const CONTENT_DIR = findContentDir();
+// Robust canonical content directory detection across both root and cms runtimes
+function findContentDirs(): ContentDirs {
+  if (process.env.CONTENT_DIR && fs.existsSync(process.env.CONTENT_DIR)) {
+    return { primary: process.env.CONTENT_DIR, mirrors: [] };
+  }
+
+  const cwd = process.cwd();
+  const parentContent = path.resolve(cwd, "..", "content");
+  const localContent = path.resolve(cwd, "content");
+  const nestedCmsContent = path.resolve(cwd, "cms", "content");
+
+  const dirs: string[] = [];
+
+  // When running inside cms/ folder
+  if (fs.existsSync(parentContent) && fs.existsSync(path.resolve(cwd, "..", "src"))) {
+    dirs.push(parentContent);
+    if (fs.existsSync(localContent)) dirs.push(localContent);
+  } else if (fs.existsSync(localContent)) {
+    // When running at repo root
+    dirs.push(localContent);
+    if (fs.existsSync(nestedCmsContent)) dirs.push(nestedCmsContent);
+  } else {
+    fs.mkdirSync(localContent, { recursive: true });
+    dirs.push(localContent);
+  }
+
+  const [primary, ...mirrors] = dirs;
+  return { primary, mirrors };
+}
+
+// Atomic write helper to prevent partial writes during high concurrency
+function writeJsonAtomic(filePath: string, data: any): void {
+  const dir = path.dirname(filePath);
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
+  const tempPath = `${filePath}.tmp.${Date.now()}.${Math.random().toString(36).slice(2, 8)}`;
+  fs.writeFileSync(tempPath, JSON.stringify(data, null, 2), "utf8");
+  try {
+    fs.renameSync(tempPath, filePath);
+  } catch {
+    // Windows fallback if destination is momentarily locked
+    fs.copyFileSync(tempPath, filePath);
+    try {
+      fs.unlinkSync(tempPath);
+    } catch {}
+  }
+}
+
+const DIRS = findContentDirs();
+const CONTENT_DIR = DIRS.primary;
 const SECTORS_DIR = path.join(CONTENT_DIR, "sectors");
 const BLOGS_FILE = path.join(CONTENT_DIR, "blogs", "articles.json");
+const BLOGS_POSTS_DIR = path.join(CONTENT_DIR, "blogs", "posts");
+const BLOGS_MANIFEST_FILE = path.join(CONTENT_DIR, "blogs", "manifest.json");
 const AUDIT_FILE = path.join(CONTENT_DIR, "audit-log.json");
 const PROVIDERS_FILE = path.join(CONTENT_DIR, "providers.json");
 const OFFERINGS_DIR = path.join(CONTENT_DIR, "offerings");
@@ -70,7 +111,11 @@ export function saveSector(sector: SectorConfig, editorName = "Admin"): boolean 
     lastEditedAt: new Date().toISOString(),
   };
 
-  fs.writeFileSync(filePath, JSON.stringify(payload, null, 2), "utf8");
+  writeJsonAtomic(filePath, payload);
+  for (const mirror of DIRS.mirrors) {
+    writeJsonAtomic(path.join(mirror, "sectors", `${sector.slug}.json`), payload);
+  }
+
   recordAudit({
     id: `aud_${Date.now()}`,
     timestamp: new Date().toISOString(),
@@ -86,11 +131,19 @@ export function saveSector(sector: SectorConfig, editorName = "Admin"): boolean 
   return true;
 }
 
-/* ----------------------------- BLOGS ----------------------------- */
+/* ----------------------------- BLOGS (High-Scale Architecture) ----------------------------- */
 
 export function listBlogs(): BlogPost[] {
+  // 1. Fast path: load lightweight manifest (ideal for 10K+ articles)
+  if (fs.existsSync(BLOGS_MANIFEST_FILE)) {
+    try {
+      const raw = fs.readFileSync(BLOGS_MANIFEST_FILE, "utf8");
+      return JSON.parse(raw);
+    } catch {}
+  }
+
+  // 2. Fallback to monolithic articles.json
   if (!fs.existsSync(BLOGS_FILE)) {
-    // Return sample seed if file doesn't exist yet
     return [];
   }
   try {
@@ -102,34 +155,131 @@ export function listBlogs(): BlogPost[] {
 }
 
 export function getBlogBySlug(slug: string): BlogPost | null {
+  // 1. O(1) Fast path: Direct single-file lookup
+  const postFile = path.join(BLOGS_POSTS_DIR, `${slug}.json`);
+  if (fs.existsSync(postFile)) {
+    try {
+      const raw = fs.readFileSync(postFile, "utf8");
+      return JSON.parse(raw);
+    } catch (e) {
+      console.error(`Failed to read post file ${postFile}:`, e);
+    }
+  }
+
+  // 2. Check mirror directories
+  for (const mirror of DIRS.mirrors) {
+    const mirrorPostFile = path.join(mirror, "blogs", "posts", `${slug}.json`);
+    if (fs.existsSync(mirrorPostFile)) {
+      try {
+        const raw = fs.readFileSync(mirrorPostFile, "utf8");
+        return JSON.parse(raw);
+      } catch {}
+    }
+  }
+
+  // 3. Fallback to full articles.json
+  if (fs.existsSync(BLOGS_FILE)) {
+    try {
+      const raw = fs.readFileSync(BLOGS_FILE, "utf8");
+      const articles: BlogPost[] = JSON.parse(raw);
+      const found = articles.find((b) => b.slug === slug);
+      if (found) return found;
+    } catch {}
+  }
+
+  // 4. Fallback to list search
   const blogs = listBlogs();
   return blogs.find((b) => b.slug === slug) || null;
 }
 
 export function saveBlog(post: BlogPost, editorName = "Editor"): boolean {
-  const blogs = listBlogs();
-  const existingIndex = blogs.findIndex((b) => b.slug === post.slug);
   const now = new Date().toISOString();
+
+  // Normalize FAQs to { question, answer }
+  const normalizedFaqs = Array.isArray(post.faqData)
+    ? post.faqData.map((f) => ({
+        question: f.question || f.q || "",
+        answer: f.answer || f.a || "",
+      }))
+    : [];
+
+  // Auto-calculate read time if missing
+  const wordCount = (post.body || "").trim().split(/\s+/).filter(Boolean).length;
+  const autoReadTime = post.readTime || `${Math.max(1, Math.ceil(wordCount / 200))} min read`;
 
   const blogToSave: BlogPost = {
     ...post,
+    readTime: autoReadTime,
+    faqData: normalizedFaqs,
+    author: post.author || "TrustValue Research Desk",
     updatedAt: now,
     lastEditedBy: editorName,
     publishedAt: post.status === "published" ? (post.publishedAt || now) : post.publishedAt,
   };
 
-  if (existingIndex >= 0) {
-    blogs[existingIndex] = blogToSave;
+  // 1. Atomic write to individual post file: content/blogs/posts/{slug}.json
+  const targetPostFile = path.join(BLOGS_POSTS_DIR, `${blogToSave.slug}.json`);
+  writeJsonAtomic(targetPostFile, blogToSave);
+
+  // Mirror to secondary directories
+  for (const mirror of DIRS.mirrors) {
+    const mirrorPostFile = path.join(mirror, "blogs", "posts", `${blogToSave.slug}.json`);
+    writeJsonAtomic(mirrorPostFile, blogToSave);
+  }
+
+  // 2. Update Manifest (lightweight catalog for high performance)
+  let manifest: any[] = [];
+  if (fs.existsSync(BLOGS_MANIFEST_FILE)) {
+    try {
+      manifest = JSON.parse(fs.readFileSync(BLOGS_MANIFEST_FILE, "utf8"));
+    } catch {}
+  }
+  const mIndex = manifest.findIndex((m) => m.slug === blogToSave.slug);
+  const manifestEntry = {
+    slug: blogToSave.slug,
+    title: blogToSave.title,
+    sector: blogToSave.sector,
+    readTime: blogToSave.readTime,
+    summary: blogToSave.summary,
+    directAnswer: blogToSave.directAnswer,
+    featuredImage: blogToSave.featuredImage,
+    author: blogToSave.author,
+    publishedAt: blogToSave.publishedAt,
+    views: blogToSave.views || 0,
+    commentsCount: blogToSave.commentsCount || 0,
+    status: blogToSave.status,
+  };
+
+  if (mIndex >= 0) {
+    manifest[mIndex] = manifestEntry;
   } else {
-    blogs.unshift(blogToSave);
+    manifest.unshift(manifestEntry);
+  }
+  writeJsonAtomic(BLOGS_MANIFEST_FILE, manifest);
+  for (const mirror of DIRS.mirrors) {
+    writeJsonAtomic(path.join(mirror, "blogs", "manifest.json"), manifest);
   }
 
-  const blogsDir = path.dirname(BLOGS_FILE);
-  if (!fs.existsSync(blogsDir)) {
-    fs.mkdirSync(blogsDir, { recursive: true });
+  // 3. Keep articles.json updated (capped at latest 500 for memory safety)
+  let articles: BlogPost[] = [];
+  if (fs.existsSync(BLOGS_FILE)) {
+    try {
+      articles = JSON.parse(fs.readFileSync(BLOGS_FILE, "utf8"));
+    } catch {}
   }
-
-  fs.writeFileSync(BLOGS_FILE, JSON.stringify(blogs, null, 2), "utf8");
+  const aIndex = articles.findIndex((a) => a.slug === blogToSave.slug);
+  if (aIndex >= 0) {
+    articles[aIndex] = blogToSave;
+  } else {
+    articles.unshift(blogToSave);
+  }
+  if (articles.length > 500) {
+    articles = articles.slice(0, 500);
+  }
+  writeJsonAtomic(BLOGS_FILE, articles);
+  for (const mirror of DIRS.mirrors) {
+    writeJsonAtomic(path.join(mirror, "blogs", "articles.json"), articles);
+  }
 
   recordAudit({
     id: `aud_${Date.now()}`,
@@ -137,21 +287,168 @@ export function saveBlog(post: BlogPost, editorName = "Editor"): boolean {
     userId: "active_user",
     userName: editorName,
     role: "editor",
-    action: existingIndex >= 0 ? "update" : "create",
+    action: aIndex >= 0 ? "update" : "create",
     entityType: "blog",
     entityId: post.slug,
-    details: `${existingIndex >= 0 ? "Updated" : "Created"} blog article "${post.title}" [Status: ${post.status}]`,
+    details: `${aIndex >= 0 ? "Updated" : "Created"} blog article "${post.title}" [Status: ${post.status}]`,
   });
 
   return true;
 }
 
+export function saveBlogsBatch(
+  posts: BlogPost[],
+  editorName = "Bulk_Ingestion"
+): { successCount: number; errors: string[] } {
+  const errors: string[] = [];
+  let successCount = 0;
+  const now = new Date().toISOString();
+
+  // Load existing manifest
+  let manifest: any[] = [];
+  if (fs.existsSync(BLOGS_MANIFEST_FILE)) {
+    try {
+      manifest = JSON.parse(fs.readFileSync(BLOGS_MANIFEST_FILE, "utf8"));
+    } catch {}
+  }
+  const manifestMap = new Map(manifest.map((m) => [m.slug, m]));
+
+  // Load existing articles (up to 500)
+  let articles: BlogPost[] = [];
+  if (fs.existsSync(BLOGS_FILE)) {
+    try {
+      articles = JSON.parse(fs.readFileSync(BLOGS_FILE, "utf8"));
+    } catch {}
+  }
+  const articlesMap = new Map(articles.map((a) => [a.slug, a]));
+
+  for (let i = 0; i < posts.length; i++) {
+    const rawPost = posts[i];
+    if (!rawPost.slug || !rawPost.title) {
+      errors.push(`Row ${i + 1}: Missing slug or title`);
+      continue;
+    }
+
+    try {
+      const wordCount = (rawPost.body || "").trim().split(/\s+/).filter(Boolean).length;
+      const autoReadTime = rawPost.readTime || `${Math.max(1, Math.ceil(wordCount / 200))} min read`;
+
+      const normalizedFaqs = Array.isArray(rawPost.faqData)
+        ? rawPost.faqData.map((f) => ({
+            question: f.question || f.q || "",
+            answer: f.answer || f.a || "",
+          }))
+        : [];
+
+      const blogToSave: BlogPost = {
+        ...rawPost,
+        readTime: autoReadTime,
+        faqData: normalizedFaqs,
+        author: rawPost.author || "TrustValue Research Desk",
+        sector: rawPost.sector || "general",
+        status: rawPost.status || "published",
+        updatedAt: now,
+        lastEditedBy: editorName,
+        publishedAt: rawPost.publishedAt || now,
+      };
+
+      // Write individual post file
+      const postFile = path.join(BLOGS_POSTS_DIR, `${blogToSave.slug}.json`);
+      writeJsonAtomic(postFile, blogToSave);
+      for (const mirror of DIRS.mirrors) {
+        writeJsonAtomic(path.join(mirror, "blogs", "posts", `${blogToSave.slug}.json`), blogToSave);
+      }
+
+      // Add to manifest map
+      manifestMap.set(blogToSave.slug, {
+        slug: blogToSave.slug,
+        title: blogToSave.title,
+        sector: blogToSave.sector,
+        readTime: blogToSave.readTime,
+        summary: blogToSave.summary,
+        directAnswer: blogToSave.directAnswer,
+        featuredImage: blogToSave.featuredImage,
+        author: blogToSave.author,
+        publishedAt: blogToSave.publishedAt,
+        views: blogToSave.views || 0,
+        commentsCount: blogToSave.commentsCount || 0,
+        status: blogToSave.status,
+      });
+
+      // Update articles map
+      articlesMap.set(blogToSave.slug, blogToSave);
+      successCount++;
+    } catch (err: any) {
+      errors.push(`Row ${i + 1} (${rawPost.slug}): ${err?.message || "Unknown error"}`);
+    }
+  }
+
+  // Save updated manifest
+  const newManifest = Array.from(manifestMap.values());
+  writeJsonAtomic(BLOGS_MANIFEST_FILE, newManifest);
+  for (const mirror of DIRS.mirrors) {
+    writeJsonAtomic(path.join(mirror, "blogs", "manifest.json"), newManifest);
+  }
+
+  // Save updated articles.json (capped at 500)
+  const newArticles = Array.from(articlesMap.values()).slice(0, 500);
+  writeJsonAtomic(BLOGS_FILE, newArticles);
+  for (const mirror of DIRS.mirrors) {
+    writeJsonAtomic(path.join(mirror, "blogs", "articles.json"), newArticles);
+  }
+
+  recordAudit({
+    id: `aud_${Date.now()}`,
+    timestamp: now,
+    userId: "active_user",
+    userName: editorName,
+    role: "admin",
+    action: "create",
+    entityType: "blog",
+    entityId: "bulk_batch",
+    details: `Batch ingested ${successCount} blog articles into high-scale partition store`,
+  });
+
+  return { successCount, errors };
+}
+
 export function deleteBlog(slug: string, editorName = "Admin"): boolean {
+  // 1. Remove individual post file
+  const postFile = path.join(BLOGS_POSTS_DIR, `${slug}.json`);
+  if (fs.existsSync(postFile)) {
+    try {
+      fs.unlinkSync(postFile);
+    } catch {}
+  }
+  for (const mirror of DIRS.mirrors) {
+    const mFile = path.join(mirror, "blogs", "posts", `${slug}.json`);
+    if (fs.existsSync(mFile)) {
+      try {
+        fs.unlinkSync(mFile);
+      } catch {}
+    }
+  }
+
+  // 2. Remove from manifest
+  if (fs.existsSync(BLOGS_MANIFEST_FILE)) {
+    try {
+      const manifest: any[] = JSON.parse(fs.readFileSync(BLOGS_MANIFEST_FILE, "utf8"));
+      const filtered = manifest.filter((m) => m.slug !== slug);
+      writeJsonAtomic(BLOGS_MANIFEST_FILE, filtered);
+      for (const mirror of DIRS.mirrors) {
+        writeJsonAtomic(path.join(mirror, "blogs", "manifest.json"), filtered);
+      }
+    } catch {}
+  }
+
+  // 3. Remove from articles.json
   const blogs = listBlogs();
   const filtered = blogs.filter((b) => b.slug !== slug);
-  if (filtered.length === blogs.length) return false;
+  writeJsonAtomic(BLOGS_FILE, filtered);
+  for (const mirror of DIRS.mirrors) {
+    writeJsonAtomic(path.join(mirror, "blogs", "articles.json"), filtered);
+  }
 
-  fs.writeFileSync(BLOGS_FILE, JSON.stringify(filtered, null, 2), "utf8");
   recordAudit({
     id: `aud_${Date.now()}`,
     timestamp: new Date().toISOString(),
