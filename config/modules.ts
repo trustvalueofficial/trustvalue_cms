@@ -93,6 +93,17 @@ export const CMS_MODULES: CMSModule[] = [
     description: "Specific underwritten plans, loan schemes, or projects linked to (Sector, Provider, Category)",
     status: "active",
   },
+  {
+    id: "import",
+    label: "5. Direct Excel Import",
+    href: "/dashboard/import",
+    iconName: "FileSpreadsheet",
+    group: "taxonomy",
+    badge: "Excel / CSV",
+    minRole: "editor",
+    description: "Direct drag & drop Excel / CSV bulk import with downloadable templates for Sectors, Brands & Plans",
+    status: "active",
+  },
 
   // --- 2. Research & Content Publishing ---
   {

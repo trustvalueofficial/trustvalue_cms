@@ -581,6 +581,57 @@ export function deleteProvider(slug: string, editorName = "Admin"): boolean {
   return true;
 }
 
+export function saveProvidersBatch(
+  providers: Provider[],
+  editorName = "Bulk_Ingestion"
+): { successCount: number; errors: string[] } {
+  const existing = listProviders();
+  const map = new Map<string, Provider>(existing.map((p) => [p.slug, p]));
+  let successCount = 0;
+  const errors: string[] = [];
+
+  for (const prov of providers) {
+    if (!prov.slug || !prov.name) {
+      errors.push(`Invalid provider entry missing name or slug`);
+      continue;
+    }
+    const current = map.get(prov.slug) || {
+      slug: prov.slug,
+      name: prov.name,
+      type: prov.type || "Brand",
+      sectors: {},
+    };
+    map.set(prov.slug, {
+      ...current,
+      ...prov,
+      sectors: {
+        ...(current.sectors || {}),
+        ...(prov.sectors || {}),
+      },
+    });
+    successCount++;
+  }
+
+  const updatedList = Array.from(map.values());
+  const pDir = path.dirname(PROVIDERS_FILE);
+  if (!fs.existsSync(pDir)) fs.mkdirSync(pDir, { recursive: true });
+  fs.writeFileSync(PROVIDERS_FILE, JSON.stringify(updatedList, null, 2), "utf8");
+
+  recordAudit({
+    id: `aud_${Date.now()}`,
+    timestamp: new Date().toISOString(),
+    userId: "active_user",
+    userName: editorName,
+    role: "admin",
+    action: "create",
+    entityType: "provider",
+    entityId: "bulk_batch",
+    details: `Bulk imported ${successCount} provider brands`,
+  });
+
+  return { successCount, errors };
+}
+
 /* ----------------------------- PRODUCTS & PLANS (OFFERINGS) ----------------------------- */
 
 export function listOfferings(sector?: string): Offering[] {
@@ -606,6 +657,11 @@ export function listOfferings(sector?: string): Offering[] {
   }
 
   return all;
+}
+
+export function getOfferingBySlug(slug: string, sector?: string): Offering | null {
+  const all = listOfferings(sector);
+  return all.find((o) => o.slug === slug && (!sector || o.sector === sector)) || null;
 }
 
 export function saveOffering(offering: Offering, editorName = "Admin"): boolean {
@@ -681,6 +737,65 @@ export function deleteOffering(sector: string, slug: string, editorName = "Admin
   } catch {
     return false;
   }
+}
+
+export function saveOfferingsBatch(
+  offerings: Offering[],
+  editorName = "Bulk_Ingestion"
+): { successCount: number; errors: string[] } {
+  const errors: string[] = [];
+  let successCount = 0;
+  if (!fs.existsSync(OFFERINGS_DIR)) fs.mkdirSync(OFFERINGS_DIR, { recursive: true });
+
+  // Group by sector
+  const bySector = new Map<string, Offering[]>();
+  for (const o of offerings) {
+    if (!o.slug || !o.name || !o.sector || !o.provider) {
+      errors.push(`Invalid offering missing slug, name, sector, or provider: ${o.name || "unnamed"}`);
+      continue;
+    }
+    const sec = o.sector.toLowerCase().trim();
+    if (!bySector.has(sec)) bySector.set(sec, []);
+    bySector.get(sec)!.push({
+      ...o,
+      sector: sec,
+      lastVerified: o.lastVerified || new Date().toISOString().split("T")[0],
+    });
+  }
+
+  for (const [sec, items] of bySector.entries()) {
+    const sectorFile = path.join(OFFERINGS_DIR, `${sec}.json`);
+    let currentList: Offering[] = [];
+    if (fs.existsSync(sectorFile)) {
+      try {
+        currentList = JSON.parse(fs.readFileSync(sectorFile, "utf8"));
+      } catch {
+        currentList = [];
+      }
+    }
+
+    const map = new Map<string, Offering>(currentList.map((c) => [c.slug, c]));
+    for (const item of items) {
+      map.set(item.slug, { ...map.get(item.slug), ...item });
+      successCount++;
+    }
+
+    fs.writeFileSync(sectorFile, JSON.stringify(Array.from(map.values()), null, 2), "utf8");
+  }
+
+  recordAudit({
+    id: `aud_${Date.now()}`,
+    timestamp: new Date().toISOString(),
+    userId: "active_user",
+    userName: editorName,
+    role: "admin",
+    action: "create",
+    entityType: "offering",
+    entityId: "bulk_batch",
+    details: `Bulk imported ${successCount} plan offerings across ${bySector.size} sectors`,
+  });
+
+  return { successCount, errors };
 }
 
 /* ----------------------------- SECTOR CATEGORIES (RELATIONAL TAXONOMY) ----------------------------- */

@@ -1,5 +1,5 @@
 import { listSectorCategories, listSectors } from "../../../lib/storage";
-import { SectorCategoriesClient } from "./SectorCategoriesClient";
+import SectorCategoriesClient from "./SectorCategoriesClient";
 
 export const metadata = {
   title: "Sector Categories Taxonomy — TrustValue CMS",

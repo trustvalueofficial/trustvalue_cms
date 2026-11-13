@@ -510,6 +510,14 @@ export function SectorCategoriesClient({ initialCategories, availableSectors = [
                   onClick={() => setIsModalOpen(false)}
                   className="btn btn-secondary"
                   disabled={isSubmitting}
+                  style={{
+                    padding: "8px 16px",
+                    borderRadius: "6px",
+                    background: "rgba(255,255,255,0.06)",
+                    color: "var(--text-secondary)",
+                    border: "1px solid var(--border-subtle)",
+                    cursor: "pointer",
+                  }}
                 >
                   Cancel
                 </button>
@@ -517,7 +525,18 @@ export function SectorCategoriesClient({ initialCategories, availableSectors = [
                   type="submit"
                   className="btn btn-primary"
                   disabled={isSubmitting}
-                  style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "6px",
+                    padding: "8px 16px",
+                    borderRadius: "6px",
+                    background: "#2563eb",
+                    color: "#ffffff",
+                    border: "1px solid #3b82f6",
+                    fontWeight: 600,
+                    cursor: "pointer",
+                  }}
                 >
                   {isSubmitting ? "Saving..." : <><Check size={14} /> Save Category</>}
                 </button>
@@ -529,3 +548,5 @@ export function SectorCategoriesClient({ initialCategories, availableSectors = [
     </div>
   );
 }
+
+export default SectorCategoriesClient;

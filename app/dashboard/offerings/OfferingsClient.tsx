@@ -2,7 +2,7 @@
 
 import { useState, useMemo } from "react";
 import Link from "next/link";
-import { Package, Search, ExternalLink, Building2, FolderTree, Layers, Sparkles, CheckCircle2, Plus, X, Check } from "lucide-react";
+import { Package, Search, ExternalLink, Building2, FolderTree, Layers, Sparkles, CheckCircle2, Plus, X, Check, Edit3, Trash2 } from "lucide-react";
 import { Offering } from "../../../lib/types";
 
 interface EnrichedOffering extends Offering {
@@ -173,6 +173,24 @@ export function OfferingsClient({
     }
   };
 
+  const handleDeleteOffering = async (slug: string, sector: string, name: string) => {
+    if (!confirm(`Are you sure you want to permanently delete plan offering "${name}" from sector "${sector}"?`)) {
+      return;
+    }
+
+    try {
+      const res = await fetch(`/api/v1/offerings/${slug}?sector=${sector}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to delete plan offering");
+
+      setOfferings((prev) => prev.filter((o) => !(o.slug === slug && o.sector === sector)));
+    } catch (err: any) {
+      alert("Error: " + err.message);
+    }
+  };
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
       {/* Header */}
@@ -297,8 +315,8 @@ export function OfferingsClient({
             />
           </div>
 
-          <button
-            onClick={() => setIsModalOpen(true)}
+          <Link
+            href="/dashboard/offerings/new"
             className="btn btn-primary"
             style={{
               whiteSpace: "nowrap",
@@ -310,11 +328,12 @@ export function OfferingsClient({
               background: "#f59e0b",
               borderColor: "#f59e0b",
               color: "#451a03",
-              fontWeight: 700
+              fontWeight: 700,
+              textDecoration: "none",
             }}
           >
             <Plus size={15} /> Add Plan Offering
-          </button>
+          </Link>
         </div>
       </div>
 
@@ -437,21 +456,80 @@ export function OfferingsClient({
                 color: "var(--text-muted)"
               }}>
                 <span>Verified: {offering.lastVerified}</span>
-                <a
-                  href={liveUrl}
-                  target="_blank"
-                  rel="noreferrer"
+                <span style={{ fontFamily: "var(--font-mono, monospace)", fontSize: "10px" }}>slug: {offering.slug}</span>
+              </div>
+
+              {/* Action Buttons Row */}
+              <div style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                paddingTop: "12px",
+                marginTop: "10px",
+                borderTop: "1px dashed var(--border-subtle)",
+                gap: "8px",
+              }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                  <Link
+                    href={`/dashboard/offerings/${offering.slug}?sector=${offering.sector}`}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "5px",
+                      padding: "5px 12px",
+                      borderRadius: "6px",
+                      background: "rgba(245,158,11,0.12)",
+                      border: "1px solid rgba(245,158,11,0.3)",
+                      color: "var(--accent-amber)",
+                      fontSize: "12px",
+                      fontWeight: 600,
+                      textDecoration: "none",
+                    }}
+                  >
+                    <Edit3 size={12} /> Edit Plan
+                  </Link>
+
+                  <a
+                    href={liveUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "4px",
+                      padding: "5px 8px",
+                      borderRadius: "6px",
+                      background: "var(--bg-main)",
+                      border: "1px solid var(--border-subtle)",
+                      color: "var(--text-secondary)",
+                      fontSize: "11px",
+                      textDecoration: "none",
+                    }}
+                    title="Open live storefront offering page"
+                  >
+                    <ExternalLink size={12} />
+                  </a>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => handleDeleteOffering(offering.slug, offering.sector, offering.name)}
                   style={{
                     display: "inline-flex",
                     alignItems: "center",
                     gap: "4px",
-                    color: "var(--accent-amber)",
-                    fontWeight: 600,
-                    textDecoration: "none"
+                    padding: "5px 8px",
+                    borderRadius: "6px",
+                    background: "rgba(239,68,68,0.1)",
+                    border: "1px solid rgba(239,68,68,0.25)",
+                    color: "var(--accent-rose)",
+                    fontSize: "11px",
+                    cursor: "pointer",
                   }}
+                  title="Delete Plan Offering"
                 >
-                  Storefront <ExternalLink size={11} />
-                </a>
+                  <Trash2 size={13} />
+                </button>
               </div>
             </div>
           );

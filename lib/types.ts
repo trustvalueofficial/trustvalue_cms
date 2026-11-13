@@ -148,10 +148,39 @@ export interface WebhookConfig {
   lastPingAt?: string;
 }
 
+export interface FactItem {
+  key: string;
+  val: string;
+  citation?: string;
+}
+
+export interface WarningItem {
+  text: string;
+  citation?: string;
+}
+
+export interface NewsItem {
+  date: string;
+  title: string;
+  desc: string;
+  citation?: string;
+}
+
+export interface SourceRef {
+  title: string;
+  url: string;
+  accessedOn: string;
+}
+
 export interface ProviderProfile {
   description: string;
   registration?: string;
   trust?: Record<string, string>;
+  facts?: FactItem[];
+  warnings?: WarningItem[];
+  newsList?: NewsItem[];
+  aboutContent?: string[];
+  faqs?: FAQItem[];
 }
 
 export interface Provider {
@@ -179,8 +208,14 @@ export interface Offering {
   status: "published" | "draft";
   lastVerified: string;
   summary?: string;
+  aboutContent?: string[];
   attributes: Record<string, any>;
   variants?: OfferingVariant[];
+  cities?: string[];
+  pros?: string[];
+  cons?: string[];
+  faqs?: FAQItem[];
+  sources?: SourceRef[];
 }
 
 export interface ResolvedCategory {

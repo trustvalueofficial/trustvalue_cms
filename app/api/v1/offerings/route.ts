@@ -40,6 +40,7 @@ export async function POST(req: NextRequest) {
       status: body.status || "published",
       lastVerified: body.lastVerified || new Date().toISOString().split("T")[0],
       summary: body.summary?.trim() || `Audited plan offering by ${body.provider}.`,
+      aboutContent: body.aboutContent || [],
       attributes: body.attributes || {},
       variants: body.variants || [],
     };

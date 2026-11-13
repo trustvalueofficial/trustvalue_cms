@@ -2,7 +2,7 @@
 
 import { useState, useMemo } from "react";
 import Link from "next/link";
-import { Building2, Search, ExternalLink, Package, Globe, ShieldCheck, Sparkles, Layers, Plus, X, Check } from "lucide-react";
+import { Building2, Search, ExternalLink, Package, Globe, ShieldCheck, Sparkles, Layers, Plus, X, Check, Edit3, Trash2 } from "lucide-react";
 import { Provider } from "../../../lib/types";
 
 interface EnrichedProvider extends Provider {
@@ -130,6 +130,29 @@ export function ProvidersClient({ initialProviders, availableSectors = [] }: Pro
     }
   };
 
+  const handleDeleteProvider = async (slug: string, name: string, offeringsCount: number) => {
+    if (offeringsCount > 0) {
+      const confirmForce = confirm(
+        `Brand "${name}" has ${offeringsCount} active linked offering(s). Deleting it will leave those offerings without a registered brand.\n\nAre you sure you want to permanently delete "${name}"?`
+      );
+      if (!confirmForce) return;
+    } else {
+      if (!confirm(`Are you sure you want to permanently delete brand "${name}"?`)) return;
+    }
+
+    try {
+      const res = await fetch(`/api/v1/providers/${slug}?force=true`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to delete provider");
+
+      setProviders((prev) => prev.filter((p) => p.slug !== slug));
+    } catch (err: any) {
+      alert("Error: " + err.message);
+    }
+  };
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
       {/* Header */}
@@ -254,8 +277,8 @@ export function ProvidersClient({ initialProviders, availableSectors = [] }: Pro
             />
           </div>
 
-          <button
-            onClick={() => setIsModalOpen(true)}
+          <Link
+            href="/dashboard/providers/new"
             className="btn btn-primary"
             style={{
               whiteSpace: "nowrap",
@@ -267,11 +290,12 @@ export function ProvidersClient({ initialProviders, availableSectors = [] }: Pro
               background: "#10b981",
               borderColor: "#10b981",
               color: "#064e3b",
-              fontWeight: 700
+              fontWeight: 700,
+              textDecoration: "none",
             }}
           >
             <Plus size={15} /> Add Provider Brand
-          </button>
+          </Link>
         </div>
       </div>
 
@@ -410,6 +434,79 @@ export function ProvidersClient({ initialProviders, availableSectors = [] }: Pro
                 <span style={{ fontSize: "11px", color: "var(--text-muted)", fontFamily: "var(--font-mono, monospace)" }}>
                   slug: {prov.slug}
                 </span>
+              </div>
+
+              {/* Action Buttons Row */}
+              <div style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                paddingTop: "12px",
+                marginTop: "10px",
+                borderTop: "1px dashed var(--border-subtle)",
+                gap: "8px",
+              }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                  <Link
+                    href={`/dashboard/providers/${prov.slug}`}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "5px",
+                      padding: "5px 12px",
+                      borderRadius: "6px",
+                      background: "rgba(16,185,129,0.12)",
+                      border: "1px solid rgba(16,185,129,0.3)",
+                      color: "var(--accent-emerald)",
+                      fontSize: "12px",
+                      fontWeight: 600,
+                      textDecoration: "none",
+                    }}
+                  >
+                    <Edit3 size={12} /> Edit Full Profile
+                  </Link>
+
+                  <a
+                    href={`http://localhost:3000/${prov.activeSectors[0] || "insurance"}/brands/${prov.slug}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "4px",
+                      padding: "5px 8px",
+                      borderRadius: "6px",
+                      background: "var(--bg-main)",
+                      border: "1px solid var(--border-subtle)",
+                      color: "var(--text-secondary)",
+                      fontSize: "11px",
+                      textDecoration: "none",
+                    }}
+                    title="Open live storefront brand page"
+                  >
+                    <ExternalLink size={12} />
+                  </a>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => handleDeleteProvider(prov.slug, prov.name, prov.offeringsCount)}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "4px",
+                    padding: "5px 8px",
+                    borderRadius: "6px",
+                    background: "rgba(239,68,68,0.1)",
+                    border: "1px solid rgba(239,68,68,0.25)",
+                    color: "var(--accent-rose)",
+                    fontSize: "11px",
+                    cursor: "pointer",
+                  }}
+                  title="Delete Brand"
+                >
+                  <Trash2 size={13} />
+                </button>
               </div>
             </div>
           );
