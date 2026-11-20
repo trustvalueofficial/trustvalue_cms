@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -30,27 +30,30 @@ interface Props {
   slug: string;
 }
 
-const DEMO_CATEGORIES = [
-  { id: "cat_1", name: "Insurance & IRDAI Compliance", slug: "insurance-irdai-compliance" },
-  { id: "cat_2", name: "Real Estate & RERA", slug: "real-estate-rera" },
-  { id: "cat_3", name: "Healthcare & NABH", slug: "healthcare-nabh" },
-  { id: "cat_4", name: "Banking & RBI", slug: "banking-rbi" },
-  { id: "cat_5", name: "Fraud Detection & Consumer Alerts", slug: "fraud-detection-consumer-alerts" },
-  { id: "cat_6", name: "Investments & SEBI", slug: "investments-sebi" },
-];
-
-const DEMO_RELATED_ARTICLES = [
-  { slug: "irdai-3-year-incontestability-rule-explained", title: "Section 45 Explained: Why Life Insurers Cannot Reject Claims After 3 Years" },
-  { slug: "rera-builder-delay-compensation-rights", title: "Your Rights Under RERA: Builder Delay Compensation Explained" },
-  { slug: "rbi-digital-lending-guidelines-2024", title: "RBI Digital Lending Guidelines: What Borrowers Must Know" },
-  { slug: "nabh-hospital-accreditation-guide", title: "NABH Hospital Accreditation: What Patients Should Know" },
-  { slug: "sebi-mutual-fund-regulations-explained", title: "SEBI Mutual Fund Regulations: Investor Protection Guide" },
-];
+const SECTOR_DEFAULTS: Record<string, { name: string; slug: string }> = {
+  insurance: { name: "Insurance & Risk Protection", slug: "insurance" },
+  "real-estate": { name: "Real Estate & Property", slug: "real-estate" },
+  healthcare: { name: "Healthcare & Clinical", slug: "healthcare" },
+  banking: { name: "Banking & Consumer Lending", slug: "banking" },
+  investments: { name: "Investments & Wealth", slug: "investments" },
+  tech: { name: "Hardware & Consumer Tech", slug: "hardware-consumer-tech" },
+  general: { name: "General & Enterprise", slug: "general" },
+};
 
 export function BlogEditorClient({ initialPost, slug }: Props) {
   const router = useRouter();
   const [currentUser] = useState(() => getCurrentUser());
   const isNew = slug === "new";
+
+  const [authorsInput, setAuthorsInput] = useState<string>(() => {
+    if (initialPost?.authors && Array.isArray(initialPost.authors)) {
+      return initialPost.authors.join(", ");
+    }
+    if (initialPost?.author !== undefined) {
+      return initialPost.author;
+    }
+    return isNew ? "Dr. Aris Thorne (Lead Systems Architect), Elena Rostova (Senior Empirical Telemetry Analyst)" : "";
+  });
 
   const [post, setPost] = useState<BlogPost>(() => {
     if (initialPost) {
@@ -66,13 +69,18 @@ export function BlogEditorClient({ initialPost, slug }: Props) {
       slug: "new-regulatory-guide",
       title: "New Consumer Regulatory Guide & Analysis",
       sector: "insurance",
+      categoryName: "Insurance & Risk Protection",
+      categorySlug: "insurance",
       readTime: "5 min read",
       summary: "",
       directAnswer: "",
-      body: "### 1. Regulatory Context\n\nEnter detailed analysis here with citations from statutory records.\n\n### 2. Key Actionable Safeguards\n- Point A\n- Point B\n- Point C",
+      body: "<h2>Key Strategic Takeaways &amp; Operational Highlights</h2>\n<p>Overview of statutory protections and operational safeguards under standard regulatory directives.</p>\n\n<h2>Verified Specifications &amp; Performance Matrix</h2>\n<p>Detailed empirical telemetry and turnaround performance figures verified from audited reports.</p>\n\n<h2>Frequently Asked Questions &amp; Fact Checks</h2>\n<p>Clear, direct factual answers addressing core statutory inquiries.</p>",
       status: "draft",
-      author: "Research Desk",
-      categoryId: "",
+      author: "Dr. Aris Thorne (Lead Systems Architect)",
+      authors: [
+        "Dr. Aris Thorne (Lead Systems Architect)",
+        "Elena Rostova (Senior Empirical Telemetry Analyst)",
+      ],
       featuredImage: "",
       faqData: [],
       relatedSlugs: [],
@@ -92,59 +100,209 @@ export function BlogEditorClient({ initialPost, slug }: Props) {
   });
 
   const [isSaving, setIsSaving] = useState(false);
-  const [aiLoading, setAiLoading] = useState(false);
-  const [aiNotice, setAiNotice] = useState<string | null>(null);
+  const [treeNotice, setTreeNotice] = useState<string | null>(null);
 
   const handleFieldChange = (key: keyof BlogPost, val: any) => {
-    setPost({ ...post, [key]: val });
+    setPost((prev) => ({ ...prev, [key]: val }));
   };
 
   const handleSeoChange = (key: keyof SEOMetadata, val: any) => {
-    setPost({
-      ...post,
-      seo: { ...post.seo, [key]: val },
+    setPost((prev) => ({
+      ...prev,
+      seo: { ...prev.seo, [key]: val },
+    }));
+  };
+
+  const handleAuthorsChange = (val: string) => {
+    setAuthorsInput(val);
+    const parsed = val.split(",").map((s) => s.trim()).filter(Boolean);
+    setPost((prev) => ({
+      ...prev,
+      authors: parsed,
+      author: parsed[0] || "",
+    }));
+  };
+
+  const handleSectorChange = (val: string) => {
+    const def = SECTOR_DEFAULTS[val];
+    setPost((prev) => ({
+      ...prev,
+      sector: val,
+      categoryName: prev.categoryName && !Object.values(SECTOR_DEFAULTS).some((d) => d.name === prev.categoryName) ? prev.categoryName : (def?.name || val),
+      categorySlug: prev.categorySlug && !Object.values(SECTOR_DEFAULTS).some((d) => d.slug === prev.categorySlug) ? prev.categorySlug : (def?.slug || val),
+    }));
+  };
+
+  // Live Table of Contents detector scanning H2 tags from content
+  const detectedH2Headings = useMemo(() => {
+    const list: string[] = [];
+    const htmlMatches = (post.body || "").matchAll(/<h2(?:\s+[^>]*)?>(.*?)<\/h2>/gis);
+    for (const m of htmlMatches) {
+      const clean = m[1].replace(/<[^>]+>/g, "").trim();
+      if (clean) list.push(clean);
+    }
+    const mdMatches = (post.body || "").matchAll(/^##\s+(.+)$/gm);
+    for (const m of mdMatches) {
+      const clean = m[1].trim();
+      if (clean && !list.includes(clean)) list.push(clean);
+    }
+    return list;
+  }, [post.body]);
+
+  // Stepped Tree Chart Builder State
+  const [showTreeBuilder, setShowTreeBuilder] = useState(false);
+  const [treeConfig, setTreeConfig] = useState({
+    step1Title: "Step 1: Statutory Scope & Intake",
+    step1Sub: "Proposal Baseline Verification",
+    steps: [
+      { num: "2A", title: "SLA Protocol", metric: "98.6%", sub: "30-Day Turnaround SLA" },
+      { num: "2B", title: "Evidence Ratio", metric: "96.2%", sub: "Dispute Telemetry" },
+      { num: "3A", title: "Section 45 Rule", metric: "100.0%", sub: "Incontestability Bar" },
+      { num: "3B", title: "Recourse SLA", metric: "97.4%", sub: "Ombudsman Forum" },
+    ],
+    verdictTitle: "Step 4: Statutory Final Verdict • ✓ 100% Verified Telemetry",
+    verdictNote: "Statutory turnaround and empirical compliance verified without dispute.",
+  });
+
+  const updateTreeStep = (index: number, field: "title" | "metric" | "sub", value: string) => {
+    setTreeConfig((prev) => {
+      const nextSteps = [...prev.steps];
+      nextSteps[index] = { ...nextSteps[index], [field]: value };
+      return { ...prev, steps: nextSteps };
     });
   };
 
-  // AI Agent Integrations
-  const handleAiAction = async (task: "faq_generator" | "direct_answer" | "seo_optimizer" | "fact_check") => {
-    setAiLoading(true);
-    setAiNotice(null);
-    try {
-      const res = await fetch("/api/v1/agents/consult", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          agentId: "agency-orchestrator",
-          taskType: task,
-          inputContent: post.body,
-          context: post.title,
-        }),
-      });
-      const json = await res.json();
-      if (json.success && json.data) {
-        if (task === "faq_generator" && json.data.faqs) {
-          const formatted = json.data.faqs.map((f: any) => ({ q: f.question, a: f.answer }));
-          handleFieldChange("faqData", [...(post.faqData || []), ...formatted]);
-          setAiNotice("✨ Generated 3 Schema.org FAQ items into the repeater below!");
-        } else if (task === "direct_answer" && json.data.directAnswer) {
-          handleFieldChange("directAnswer", json.data.directAnswer);
-          setAiNotice("⚡ Direct Quick Answer synthesized for Google Featured Snippets!");
-        } else if (task === "seo_optimizer") {
-          handleSeoChange("focusKeyword", json.data.focusKeyword || post.seo.focusKeyword);
-          handleSeoChange("description", json.data.suggestedDescription || post.seo.description);
-          handleSeoChange("keywords", json.data.keywords || post.seo.keywords);
-          setAiNotice("🔍 Focus Keyword & Meta Description updated with high-CTR signals!");
-        } else if (task === "fact_check") {
-          setAiNotice(`🛡️ ${json.data.verdict} (Confidence: ${json.data.confidence}%). Flags: ${json.data.flags?.join("; ")}`);
-        }
+  // Helper to wrap text into clean lines at word boundaries
+  const wrapSvgWords = (text: string, maxChars: number, maxLines: number): string[] => {
+    const words = (text || "").trim().split(/\s+/).filter(Boolean);
+    const lines: string[] = [];
+    let cur = "";
+    for (const w of words) {
+      if ((cur + " " + w).trim().length <= maxChars) {
+        cur = (cur + " " + w).trim();
+      } else {
+        if (cur) lines.push(cur);
+        cur = w;
       }
-    } catch {
-      setAiNotice("Failed to contact Agency Agent");
-    } finally {
-      setAiLoading(false);
-      setTimeout(() => setAiNotice(null), 6000);
     }
+    if (cur) lines.push(cur);
+    return lines.slice(0, maxLines);
+  };
+
+  // Builds a clean, borderless, boxless stepped process tree SVG (lines + circles only, NO rect, NO figcaption, NO "Figure 1")
+  // Zero gaps between lines, wrapped text labels without truncation, and dynamic height
+  const buildCleanTreeSvg = (cfg = treeConfig, customTitle?: string, customNote?: string) => {
+    const safeTitle = (customTitle || post.title || "Statutory Evaluation").replace(/["&<>]/g, "");
+    const safeS1Title = (cfg.step1Title || "Step 1: Statutory Scope & Intake").replace(/["&<>]/g, "");
+    const safeS1Sub = (cfg.step1Sub || "Proposal Baseline Verification").replace(/["&<>]/g, "");
+    const safeVTitle = (cfg.verdictTitle || "Step 4: Statutory Final Verdict • ✓ 100% Verified Telemetry").replace(/["&<>]/g, "");
+    const rawNote = (customNote || cfg.verdictNote || post.directAnswer || post.summary || "Statutory turnaround and empirical compliance verified.").replace(/["&<>]/g, "");
+
+    const xCoords = [125, 345, 565, 785];
+
+    // Check if any step label wraps to 2 lines
+    let maxLabelLines = 1;
+    for (const st of cfg.steps) {
+      const lines = wrapSvgWords(st.sub || "", 20, 2);
+      if (lines.length > maxLabelLines) maxLabelLines = lines.length;
+    }
+
+    const lineToConvStart = maxLabelLines === 1 ? 260 : 272;
+    const convY = lineToConvStart + 24;            // 284 or 296
+    const step4Top = convY + 22;                  // 306 or 318
+    const step4Cy = step4Top + 20;                // 326 or 338
+    const step4VerdictY = step4Cy + 34;          // 360 or 372
+    const daStartY = step4VerdictY + 20;          // 380 or 392
+
+    const stepNodes = cfg.steps.map((st, i) => {
+      const bx = xCoords[i] || (125 + i * 220);
+      const title = (st.title || "").replace(/["&<>]/g, "");
+      const metric = (st.metric || "").replace(/["&<>]/g, "");
+      const subLines = wrapSvgWords(st.sub || "", 20, 2);
+
+      const subSvg = subLines.length <= 1
+        ? `<text x="${bx}" y="244" font-family="system-ui, -apple-system, sans-serif" font-size="11" font-weight="500" fill="#64748B" text-anchor="middle">${subLines[0] || ""}</text>`
+        : `<text x="${bx}" y="240" font-family="system-ui, -apple-system, sans-serif" font-size="10.5" font-weight="500" fill="#64748B" text-anchor="middle">
+        <tspan x="${bx}" dy="0">${subLines[0] || ""}</tspan>
+        <tspan x="${bx}" dy="14">${subLines[1] || ""}</tspan>
+      </text>`;
+
+      return `
+    <!-- Step ${st.num} Node -->
+    <!-- Top drop line: connects horizontal bar (y=95) seamlessly to top edge of circle (y=132) -->
+    <line x1="${bx}" y1="95" x2="${bx}" y2="132" stroke="#94A3B8" stroke-width="1.8"/>
+    <circle cx="${bx}" cy="95" r="2.5" fill="#94A3B8"/>
+    <circle cx="${bx}" cy="152" r="20" fill="#FFFFFF" stroke="#0F172A" stroke-width="2"/>
+    <text x="${bx}" y="157" font-family="system-ui, -apple-system, sans-serif" font-size="11" font-weight="700" fill="#0F172A" text-anchor="middle">${st.num}</text>
+    
+    <text x="${bx}" y="188" font-family="system-ui, -apple-system, sans-serif" font-size="12.5" font-weight="700" fill="#0F172A" text-anchor="middle">${title}</text>
+    <text x="${bx}" y="210" font-family="system-ui, -apple-system, sans-serif" font-size="16.5" font-weight="800" fill="#0F172A" text-anchor="middle">${metric}</text>
+    ${subSvg}
+    <!-- Bottom line: connects from below label (y=${lineToConvStart}) directly into convergence bar (y=${convY}) -->
+    <line x1="${bx}" y1="${lineToConvStart}" x2="${bx}" y2="${convY}" stroke="#94A3B8" stroke-width="1.8"/>
+    <circle cx="${bx}" cy="${convY}" r="2.5" fill="#94A3B8"/>`;
+    }).join("\n");
+
+    const daLines = wrapSvgWords(rawNote, 82, 4);
+    const daTspans = daLines.map((line, idx) =>
+      `<tspan x="460" dy="${idx > 0 ? 18 : 0}">${line}</tspan>`
+    ).join("");
+
+    const totalHeight = daStartY + (daLines.length * 19) + 24;
+
+    return `<figure>
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 ${totalHeight}" width="100%" height="auto">
+    <!-- Minimal Header (No Box, No Border) -->
+    <text x="32" y="24" font-family="system-ui, -apple-system, sans-serif" font-size="12.5" font-weight="700" fill="#0F172A">STATUTORY AUDIT TREE &#8226; STEPPED PROCESS</text>
+    <text x="888" y="24" font-family="system-ui, -apple-system, sans-serif" font-size="11.5" font-weight="600" fill="#64748B" text-anchor="end">${safeTitle}</text>
+
+    <!-- STEP 1: ROOT NODE (Top Center) -->
+    <circle cx="460" cy="52" r="20" fill="#FFFFFF" stroke="#0F172A" stroke-width="2"/>
+    <text x="460" y="57" font-family="system-ui, -apple-system, sans-serif" font-size="11.5" font-weight="800" fill="#0F172A" text-anchor="middle">1</text>
+    <text x="495" y="48" font-family="system-ui, -apple-system, sans-serif" font-size="12.5" font-weight="700" fill="#0F172A">${safeS1Title}</text>
+    <text x="495" y="64" font-family="system-ui, -apple-system, sans-serif" font-size="11" font-weight="500" fill="#64748B">${safeS1Sub}</text>
+
+    <!-- TREE BRANCH LINES: Step 1 -> Step 2 & 3 -->
+    <!-- Drop from Step 1 bottom edge (52 + 20 = 72) down to branch line (y=95) -->
+    <line x1="460" y1="72" x2="460" y2="95" stroke="#94A3B8" stroke-width="1.8"/>
+    <circle cx="460" cy="95" r="3" fill="#0F172A"/>
+    <!-- Top horizontal branch bar -->
+    <line x1="125" y1="95" x2="785" y2="95" stroke="#94A3B8" stroke-width="1.8"/>
+
+    <!-- STEP 2 & 3: 4 NODES -->
+    ${stepNodes}
+
+    <!-- TREE CONVERGENCE LINES: Step 2 & 3 -> Step 4 -->
+    <!-- Bottom horizontal convergence bar -->
+    <line x1="125" y1="${convY}" x2="785" y2="${convY}" stroke="#94A3B8" stroke-width="1.8"/>
+    <circle cx="460" cy="${convY}" r="3.5" fill="#0F172A"/>
+    <!-- Drop from convergence bar (y=${convY}) directly to Step 4 circle top (y=${step4Top}) -->
+    <line x1="460" y1="${convY}" x2="460" y2="${step4Top}" stroke="#94A3B8" stroke-width="1.8"/>
+
+    <!-- STEP 4: TERMINAL NODE -->
+    <circle cx="460" cy="${step4Cy}" r="20" fill="#FFFFFF" stroke="#0F172A" stroke-width="2"/>
+    <text x="460" y="${step4Cy + 5}" font-family="system-ui, -apple-system, sans-serif" font-size="11.5" font-weight="800" fill="#0F172A" text-anchor="middle">4</text>
+    <text x="460" y="${step4VerdictY}" font-family="system-ui, -apple-system, sans-serif" font-size="12.5" font-weight="700" fill="#0F172A" text-anchor="middle">${safeVTitle}</text>
+    <text x="460" y="${daStartY}" font-family="system-ui, -apple-system, sans-serif" font-size="11.5" font-weight="500" fill="#475569" text-anchor="middle">
+      ${daTspans}
+    </text>
+  </svg>
+</figure>`;
+  };
+
+  const insertTreeInfographic = (customSvg?: string) => {
+    const svgCode = customSvg || buildCleanTreeSvg(treeConfig, post.title, treeConfig.verdictNote || post.directAnswer || post.summary);
+    setPost((prev) => ({
+      ...prev,
+      body: prev.body + "\n\n<h2 id=\"sec-empirical-benchmark-architecture-infographic\">Empirical Benchmark &amp; Architecture Infographic</h2>\n" + svgCode,
+    }));
+    setTreeNotice("🌳 Appended clean borderless stepped tree chart into article content!");
+    setTimeout(() => setTreeNotice(null), 5000);
+  };
+
+  // Quick 1-Click Insert for responsive SVG Infographic
+  const insertInfographicTemplate = () => {
+    insertTreeInfographic();
   };
 
   // FAQ Handlers
@@ -173,16 +331,6 @@ export function BlogEditorClient({ initialPost, slug }: Props) {
     );
   };
 
-  // Related Articles
-  const toggleRelated = (relSlug: string) => {
-    const current = post.relatedSlugs || [];
-    if (current.includes(relSlug)) {
-      handleFieldChange("relatedSlugs", current.filter((s) => s !== relSlug));
-    } else {
-      handleFieldChange("relatedSlugs", [...current, relSlug]);
-    }
-  };
-
   const handleSave = async (targetStatus?: ContentStatus) => {
     setIsSaving(true);
     const finalStatus = targetStatus || post.status;
@@ -193,7 +341,8 @@ export function BlogEditorClient({ initialPost, slug }: Props) {
         finalStatus === "published"
           ? post.publishedAt || new Date().toISOString()
           : post.publishedAt,
-      author: post.author || currentUser.name,
+      author: post.author !== undefined ? post.author : (post.authors?.[0] || ""),
+      authors: post.authors !== undefined ? post.authors : [],
       updatedAt: new Date().toISOString(),
     };
 
@@ -268,78 +417,6 @@ export function BlogEditorClient({ initialPost, slug }: Props) {
       <div className="editor-layout">
         {/* Left: Content Editor */}
         <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-          {/* Agency AI Assistant Bar */}
-          <div style={{
-            background: "linear-gradient(135deg, rgba(139, 92, 246, 0.12), rgba(30, 41, 59, 0.7))",
-            border: "1px solid rgba(139, 92, 246, 0.3)",
-            borderRadius: "12px",
-            padding: "16px 20px",
-            display: "flex",
-            flexDirection: "column",
-            gap: "10px",
-          }}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "13px", fontWeight: 700, color: "#c084fc" }}>
-                <Sparkles size={16} /> Agency Agents Editorial Copilot (279 AI Agents)
-              </div>
-              <span style={{ fontSize: "11px", color: "var(--text-muted)" }}>
-                Autonomous Research &amp; Fact Checking
-              </span>
-            </div>
-
-            <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
-              <button
-                type="button"
-                onClick={() => handleAiAction("faq_generator")}
-                disabled={aiLoading}
-                className="btn btn-secondary"
-                style={{ fontSize: "12px", padding: "6px 12px", background: "rgba(139, 92, 246, 0.15)", border: "1px solid rgba(139, 92, 246, 0.4)", color: "#e2e8f0" }}
-              >
-                ✨ Auto-Generate FAQs
-              </button>
-              <button
-                type="button"
-                onClick={() => handleAiAction("direct_answer")}
-                disabled={aiLoading}
-                className="btn btn-secondary"
-                style={{ fontSize: "12px", padding: "6px 12px", background: "rgba(16, 185, 129, 0.15)", border: "1px solid rgba(16, 185, 129, 0.4)", color: "#e2e8f0" }}
-              >
-                ⚡ Synthesize Direct Answer
-              </button>
-              <button
-                type="button"
-                onClick={() => handleAiAction("seo_optimizer")}
-                disabled={aiLoading}
-                className="btn btn-secondary"
-                style={{ fontSize: "12px", padding: "6px 12px", background: "rgba(59, 130, 246, 0.15)", border: "1px solid rgba(59, 130, 246, 0.4)", color: "#e2e8f0" }}
-              >
-                🔍 Optimize SEO &amp; Keywords
-              </button>
-              <button
-                type="button"
-                onClick={() => handleAiAction("fact_check")}
-                disabled={aiLoading}
-                className="btn btn-secondary"
-                style={{ fontSize: "12px", padding: "6px 12px", background: "rgba(245, 158, 11, 0.15)", border: "1px solid rgba(245, 158, 11, 0.4)", color: "#e2e8f0" }}
-              >
-                🛡️ Statutory Fact Check
-              </button>
-            </div>
-
-            {aiNotice && (
-              <div style={{
-                fontSize: "12px",
-                padding: "8px 12px",
-                borderRadius: "6px",
-                background: "rgba(15, 23, 42, 0.8)",
-                border: "1px solid rgba(139, 92, 246, 0.4)",
-                color: "#cbd5e1"
-              }}>
-                {aiNotice}
-              </div>
-            )}
-          </div>
-
           {/* Article Info Card */}
           <div className="card" style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
             <h3 style={{ fontSize: "15px", fontWeight: 700 }}>Question & Article Content</h3>
@@ -375,7 +452,7 @@ export function BlogEditorClient({ initialPost, slug }: Props) {
                 <label>Audited Sector</label>
                 <select
                   value={post.sector}
-                  onChange={(e) => handleFieldChange("sector", e.target.value)}
+                  onChange={(e) => handleSectorChange(e.target.value)}
                   className="input-field"
                 >
                   <option value="insurance">Insurance</option>
@@ -383,6 +460,8 @@ export function BlogEditorClient({ initialPost, slug }: Props) {
                   <option value="healthcare">Healthcare</option>
                   <option value="banking">Banking</option>
                   <option value="investments">Investments</option>
+                  <option value="tech">Hardware &amp; Consumer Tech</option>
+                  <option value="general">General &amp; Enterprise</option>
                 </select>
               </div>
             </div>
@@ -415,7 +494,313 @@ export function BlogEditorClient({ initialPost, slug }: Props) {
             </div>
 
             <div className="form-group" style={{ marginBottom: 0 }}>
-              <label>Full In-Depth Content & Analysis (HTML supported) *</label>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "8px", flexWrap: "wrap", gap: "8px" }}>
+                <label style={{ margin: 0 }}>Full In-Depth Content &amp; Analysis (HTML supported) *</label>
+                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                  <button
+                    type="button"
+                    onClick={() => setShowTreeBuilder((v) => !v)}
+                    className="btn btn-secondary"
+                    style={{
+                      fontSize: "12px",
+                      padding: "5px 12px",
+                      background: showTreeBuilder ? "rgba(16, 185, 129, 0.25)" : "rgba(16, 185, 129, 0.12)",
+                      border: "1px solid rgba(16, 185, 129, 0.4)",
+                      color: "#10b981",
+                      fontWeight: 600,
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "5px",
+                      borderRadius: "6px",
+                    }}
+                  >
+                    🌳 {showTreeBuilder ? "Hide Tree Builder" : "Stepped Tree Builder"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={insertInfographicTemplate}
+                    className="btn btn-secondary"
+                    style={{
+                      fontSize: "12px",
+                      padding: "5px 12px",
+                      background: "rgba(59, 130, 246, 0.12)",
+                      border: "1px solid rgba(59, 130, 246, 0.4)",
+                      color: "#60a5fa",
+                      fontWeight: 600,
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "5px",
+                      borderRadius: "6px",
+                    }}
+                  >
+                    ⚡ Quick Insert Tree Chart
+                  </button>
+                </div>
+              </div>
+
+              {treeNotice && (
+                <div style={{
+                  fontSize: "12px",
+                  padding: "8px 12px",
+                  borderRadius: "6px",
+                  background: "rgba(16, 185, 129, 0.12)",
+                  border: "1px solid rgba(16, 185, 129, 0.3)",
+                  color: "#34d399",
+                  marginBottom: "10px",
+                }}>
+                  {treeNotice}
+                </div>
+              )}
+
+              {/* Stepped Tree Chart Builder Form */}
+            {showTreeBuilder && (
+              <div
+                style={{
+                  marginTop: "16px",
+                  padding: "18px 20px",
+                  background: "rgba(15, 23, 42, 0.95)",
+                  border: "1px solid rgba(16, 185, 129, 0.35)",
+                  borderRadius: "12px",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "14px",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                  <div>
+                    <h4 style={{ margin: 0, fontSize: "14px", fontWeight: 700, color: "#10b981", display: "flex", alignItems: "center", gap: "8px" }}>
+                      <span>🌳 Stepped Process Tree Chart Builder</span>
+                      <span style={{ fontSize: "11px", fontWeight: 500, color: "#94a3b8", background: "rgba(255,255,255,0.06)", padding: "2px 8px", borderRadius: "10px" }}>
+                        Pure Circles &amp; Lines • Zero Boxes
+                      </span>
+                    </h4>
+                    <p style={{ margin: "4px 0 0 0", fontSize: "12px", color: "#94a3b8" }}>
+                      Customize each step metric and label. The generator outputs clean SVG with only lines, circles, and steps (no boxes, no borders, no figure notes).
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowTreeBuilder(false)}
+                    style={{
+                      background: "transparent",
+                      border: "none",
+                      color: "#94a3b8",
+                      fontSize: "16px",
+                      cursor: "pointer",
+                      padding: "4px 8px",
+                    }}
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                {/* Step 1: Root Node */}
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
+                  <div>
+                    <label style={{ fontSize: "11px", fontWeight: 700, color: "#cbd5e1", textTransform: "uppercase" }}>
+                      Step 1 Title (Intake)
+                    </label>
+                    <input
+                      type="text"
+                      className="input-field"
+                      style={{ fontSize: "12px", padding: "6px 10px", marginTop: "4px" }}
+                      value={treeConfig.step1Title}
+                      onChange={(e) => setTreeConfig({ ...treeConfig, step1Title: e.target.value })}
+                      placeholder="e.g. Step 1: Statutory Scope & Intake"
+                    />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: "11px", fontWeight: 700, color: "#cbd5e1", textTransform: "uppercase" }}>
+                      Step 1 Subtitle
+                    </label>
+                    <input
+                      type="text"
+                      className="input-field"
+                      style={{ fontSize: "12px", padding: "6px 10px", marginTop: "4px" }}
+                      value={treeConfig.step1Sub}
+                      onChange={(e) => setTreeConfig({ ...treeConfig, step1Sub: e.target.value })}
+                      placeholder="e.g. Proposal Baseline Verification"
+                    />
+                  </div>
+                </div>
+
+                {/* Steps 2A, 2B, 3A, 3B Grid */}
+                <div>
+                  <label style={{ fontSize: "11px", fontWeight: 700, color: "#cbd5e1", textTransform: "uppercase", display: "block", marginBottom: "6px" }}>
+                    Branch Steps (2A, 2B, 3A, 3B Process Metrics)
+                  </label>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "10px" }}>
+                    {treeConfig.steps.map((st, idx) => (
+                      <div
+                        key={st.num}
+                        style={{
+                          background: "rgba(30, 41, 59, 0.6)",
+                          border: "1px solid rgba(148, 163, 184, 0.2)",
+                          borderRadius: "8px",
+                          padding: "10px",
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: "6px",
+                        }}
+                      >
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                          <span style={{ fontSize: "11px", fontWeight: 800, color: "#38bdf8" }}>Step ({st.num})</span>
+                          <input
+                            type="text"
+                            style={{
+                              width: "70px",
+                              fontSize: "12px",
+                              fontWeight: 800,
+                              textAlign: "right",
+                              padding: "2px 6px",
+                              borderRadius: "4px",
+                              background: "rgba(15, 23, 42, 0.8)",
+                              color: "#f8fafc",
+                              border: "1px solid rgba(148, 163, 184, 0.3)",
+                            }}
+                            value={st.metric}
+                            onChange={(e) => updateTreeStep(idx, "metric", e.target.value)}
+                            placeholder="e.g. 98.6%"
+                          />
+                        </div>
+                        <input
+                          type="text"
+                          className="input-field"
+                          style={{ fontSize: "12px", padding: "4px 8px" }}
+                          value={st.title}
+                          onChange={(e) => updateTreeStep(idx, "title", e.target.value)}
+                          placeholder="Step Title"
+                        />
+                        <input
+                          type="text"
+                          className="input-field"
+                          style={{ fontSize: "11px", padding: "4px 8px", color: "#94a3b8" }}
+                          value={st.sub}
+                          onChange={(e) => updateTreeStep(idx, "sub", e.target.value)}
+                          placeholder="Subtitle description"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Step 4: Terminal Verdict */}
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 2fr", gap: "12px" }}>
+                  <div>
+                    <label style={{ fontSize: "11px", fontWeight: 700, color: "#cbd5e1", textTransform: "uppercase" }}>
+                      Step 4 Verdict Title
+                    </label>
+                    <input
+                      type="text"
+                      className="input-field"
+                      style={{ fontSize: "12px", padding: "6px 10px", marginTop: "4px" }}
+                      value={treeConfig.verdictTitle}
+                      onChange={(e) => setTreeConfig({ ...treeConfig, verdictTitle: e.target.value })}
+                      placeholder="Step 4: Statutory Final Verdict"
+                    />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: "11px", fontWeight: 700, color: "#cbd5e1", textTransform: "uppercase" }}>
+                      Step 4 BLUF Verdict Note
+                    </label>
+                    <input
+                      type="text"
+                      className="input-field"
+                      style={{ fontSize: "12px", padding: "6px 10px", marginTop: "4px" }}
+                      value={treeConfig.verdictNote}
+                      onChange={(e) => setTreeConfig({ ...treeConfig, verdictNote: e.target.value })}
+                      placeholder="Statutory turnaround and empirical compliance verified."
+                    />
+                  </div>
+                </div>
+
+                {/* Live Real-time Preview */}
+                <div>
+                  <label style={{ fontSize: "11px", fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", display: "block", marginBottom: "6px" }}>
+                    👁️ Live Tree Chart Preview (Zero Boxes &amp; Pure Lines)
+                  </label>
+                  <div
+                    style={{
+                      background: "#FFFFFF",
+                      borderRadius: "8px",
+                      padding: "12px",
+                      overflowX: "auto",
+                      border: "1px solid rgba(255, 255, 255, 0.1)",
+                    }}
+                    dangerouslySetInnerHTML={{
+                      __html: buildCleanTreeSvg(treeConfig, post.title, treeConfig.verdictNote || post.directAnswer || post.summary),
+                    }}
+                  />
+                </div>
+
+                {/* Action Buttons */}
+                <div style={{ display: "flex", alignItems: "center", gap: "10px", marginTop: "6px" }}>
+                  <button
+                    type="button"
+                    onClick={() => insertTreeInfographic()}
+                    style={{
+                      padding: "8px 18px",
+                      background: "#10b981",
+                      border: "1px solid #059669",
+                      borderRadius: "6px",
+                      color: "#FFFFFF",
+                      fontWeight: 700,
+                      fontSize: "13px",
+                      cursor: "pointer",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "6px",
+                    }}
+                  >
+                    ✨ Insert Custom Tree Chart into Content
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTreeConfig({
+                        step1Title: "Step 1: Statutory Scope & Intake",
+                        step1Sub: "Proposal Baseline Verification",
+                        steps: [
+                          { num: "2A", title: "SLA Protocol", metric: "98.6%", sub: "30-Day Turnaround SLA" },
+                          { num: "2B", title: "Evidence Ratio", metric: "96.2%", sub: "Dispute Telemetry" },
+                          { num: "3A", title: "Section 45 Rule", metric: "100.0%", sub: "Incontestability Bar" },
+                          { num: "3B", title: "Recourse SLA", metric: "97.4%", sub: "Ombudsman Forum" },
+                        ],
+                        verdictTitle: "Step 4: Statutory Final Verdict • ✓ 100% Verified Telemetry",
+                        verdictNote: post.directAnswer || post.summary || "Statutory turnaround and empirical compliance verified without dispute.",
+                      });
+                    }}
+                    style={{
+                      padding: "8px 14px",
+                      background: "rgba(255,255,255,0.06)",
+                      border: "1px solid rgba(255,255,255,0.15)",
+                      borderRadius: "6px",
+                      color: "#cbd5e1",
+                      fontSize: "12px",
+                      cursor: "pointer",
+                    }}
+                  >
+                    ↺ Reset Defaults
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowTreeBuilder(false)}
+                    style={{
+                      marginLeft: "auto",
+                      padding: "8px 14px",
+                      background: "transparent",
+                      border: "1px solid rgba(255,255,255,0.1)",
+                      borderRadius: "6px",
+                      color: "#94a3b8",
+                      fontSize: "12px",
+                      cursor: "pointer",
+                    }}
+                  >
+                    Close
+                  </button>
+                </div>
+              </div>
+            )}
               <textarea
                 rows={18}
                 value={post.body}
@@ -432,6 +817,35 @@ export function BlogEditorClient({ initialPost, slug }: Props) {
               <small>
                 HTML tags like &lt;p&gt;, &lt;h2&gt;, &lt;ul&gt;, &lt;li&gt;, &lt;table&gt;, &lt;strong&gt; are fully supported.
               </small>
+
+              {/* Live Detected Table of Contents (TOC) Preview */}
+              <div style={{
+                background: "rgba(15, 23, 42, 0.6)",
+                border: "1px dashed var(--border-subtle)",
+                borderRadius: "8px",
+                padding: "12px 16px",
+                marginTop: "10px",
+              }}>
+                <div style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-secondary)", marginBottom: "6px", display: "flex", alignItems: "center", gap: "6px" }}>
+                  <span>📑 Dynamic Table of Contents ({detectedH2Headings.length} &lt;h2&gt; sections):</span>
+                  {detectedH2Headings.length >= 5 ? (
+                    <span style={{ color: "#10b981", fontSize: "11px", fontWeight: 700 }}>✓ Compliant (&ge; 5)</span>
+                  ) : (
+                    <span style={{ color: "#f59e0b", fontSize: "11px" }}>⚠ Recommend &ge; 5 H2 headings</span>
+                  )}
+                </div>
+                {detectedH2Headings.length > 0 ? (
+                  <ol style={{ margin: 0, paddingLeft: "20px", fontSize: "12px", color: "var(--text-muted)" }}>
+                    {detectedH2Headings.map((h: string, i: number) => (
+                      <li key={i} style={{ marginBottom: "2px" }}>{h}</li>
+                    ))}
+                  </ol>
+                ) : (
+                  <div style={{ fontSize: "12px", color: "#ef4444" }}>
+                    No &lt;h2&gt; headings detected. Use &lt;h2&gt;Section Title&lt;/h2&gt; or ## Heading for dynamic TOC parsing.
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 
@@ -601,20 +1015,27 @@ export function BlogEditorClient({ initialPost, slug }: Props) {
               </small>
             </div>
 
-            <div className="form-group" style={{ marginBottom: 0 }}>
-              <label>Topic Category</label>
-              <select
-                value={post.categoryId || ""}
-                onChange={(e) => handleFieldChange("categoryId", e.target.value)}
-                className="input-field"
-              >
-                <option value="">-- Select Category --</option>
-                {DEMO_CATEGORIES.map((cat) => (
-                  <option key={cat.id} value={cat.id}>
-                    {cat.name}
-                  </option>
-                ))}
-              </select>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <label>Category Name</label>
+                <input
+                  type="text"
+                  value={post.categoryName || ""}
+                  onChange={(e) => handleFieldChange("categoryName", e.target.value)}
+                  placeholder="e.g. Hardware & Consumer Tech"
+                  className="input-field"
+                />
+              </div>
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <label>Category Slug</label>
+                <input
+                  type="text"
+                  value={post.categorySlug || ""}
+                  onChange={(e) => handleFieldChange("categorySlug", e.target.value)}
+                  placeholder="e.g. hardware-consumer-tech"
+                  className="input-field"
+                />
+              </div>
             </div>
 
             <div className="form-group" style={{ marginBottom: 0 }}>
@@ -628,13 +1049,40 @@ export function BlogEditorClient({ initialPost, slug }: Props) {
               />
             </div>
 
+            <div className="form-group" style={{ marginBottom: 0 }}>
+              <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                <span>EEAT Authors (min 2, max 6) *</span>
+                <span style={{
+                  fontSize: "11px",
+                  fontWeight: 700,
+                  color: (post.authors || []).length >= 2 ? "#10b981" : "#f59e0b",
+                }}>
+                  {(post.authors || []).length} Contributors
+                </span>
+              </label>
+              <input
+                type="text"
+                value={authorsInput}
+                onChange={(e) => handleAuthorsChange(e.target.value)}
+                className="input-field"
+                placeholder="Dr. Aris Thorne (Systems Architect), Elena Rostova (Hardware Specialist)"
+              />
+              <small style={{ color: "var(--text-muted)", fontSize: "11px" }}>
+                Comma-separated contributors with credentials. Minimum 2 required.
+              </small>
+            </div>
+
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
               <div className="form-group" style={{ marginBottom: 0 }}>
-                <label>Author Attribution</label>
+                <label>Related Sibling Slugs</label>
                 <input
                   type="text"
-                  value={post.author}
-                  onChange={(e) => handleFieldChange("author", e.target.value)}
+                  value={post.relatedArticles || (post.relatedSlugs || []).join(", ")}
+                  onChange={(e) => {
+                    handleFieldChange("relatedArticles", e.target.value);
+                    handleFieldChange("relatedSlugs", e.target.value.split(",").map((s) => s.trim()).filter(Boolean));
+                  }}
+                  placeholder="slug-a, slug-b"
                   className="input-field"
                 />
               </div>
@@ -793,31 +1241,6 @@ export function BlogEditorClient({ initialPost, slug }: Props) {
             slug={`blog/${post.slug}`}
             bodyText={post.body}
           />
-
-          {/* Related Articles Picker */}
-          <div className="card">
-            <div className="card-header">
-              <h3 style={{ fontSize: "15px", fontWeight: 700 }}>
-                <Link2 size={15} /> Internal Linking (Related Q&As)
-              </h3>
-            </div>
-            <p style={{ fontSize: "12px", color: "var(--text-muted)", marginBottom: "12px" }}>
-              Select 3–5 related questions to link at the bottom and sidebar:
-            </p>
-            <div className="related-picker">
-              {DEMO_RELATED_ARTICLES.filter((a) => a.slug !== post.slug).map((article) => (
-                <label key={article.slug}>
-                  <input
-                    type="checkbox"
-                    checked={(post.relatedSlugs || []).includes(article.slug)}
-                    onChange={() => toggleRelated(article.slug)}
-                    style={{ marginTop: "2px" }}
-                  />
-                  <span style={{ fontSize: "13px" }}>{article.title}</span>
-                </label>
-              ))}
-            </div>
-          </div>
         </div>
       </div>
     </div>

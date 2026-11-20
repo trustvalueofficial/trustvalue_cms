@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 import { Role } from "../lib/types";
 
-export type ModuleGroup = "taxonomy" | "content" | "ai" | "system";
+export type ModuleGroup = "taxonomy" | "content" | "seo" | "system";
 
 export interface CMSModule {
   id: string;
@@ -38,7 +38,7 @@ export interface CMSModule {
 export const MODULE_GROUPS: Record<ModuleGroup, { label: string; order: number }> = {
   taxonomy: { label: "Taxonomy & Directory Hierarchy", order: 1 },
   content: { label: "Research & Content Publishing", order: 2 },
-  ai: { label: "AI & Agency Intelligence", order: 3 },
+  seo: { label: "SEO", order: 3 },
   system: { label: "Platform & Governance", order: 4 },
 };
 
@@ -147,30 +147,19 @@ export const CMS_MODULES: CMSModule[] = [
     status: "active",
   },
 
-  // --- 3. AI & Agency Intelligence ---
-  {
-    id: "agents",
-    label: "Agency Agents Hub",
-    href: "/dashboard/agents",
-    iconName: "Bot",
-    group: "ai",
-    badge: "279 AI",
-    minRole: "editor",
-    description: "Consult 279 specialized autonomous agents for research, SEO, and fact checking",
-    status: "active",
-  },
-
-  // --- 4. Platform & Governance ---
+  // --- 3. SEO ---
   {
     id: "seo",
     label: "SEO Suite",
     href: "/dashboard/seo",
     iconName: "Search",
-    group: "system",
+    group: "seo",
     minRole: "editor",
     description: "Global SERP simulator, canonical URL policies, and sitemap priorities",
     status: "active",
   },
+
+  // --- 4. Platform & Governance ---
   {
     id: "chain",
     label: "Governance & Chain",

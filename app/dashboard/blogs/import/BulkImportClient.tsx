@@ -69,39 +69,73 @@ export function BulkImportClient() {
         title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)+/g, "")
       ).trim();
 
-      const body = getVal("content") || getVal("body") || "";
+      const categoryName = getVal("category_name") || getVal("categoryname") || "General";
+      const categorySlug = getVal("category_slug") || getVal("categoryslug") || getVal("sector") || "general";
+      const sector = categorySlug;
+
       const directAnswer = getVal("direct_answer") || getVal("directanswer") || "";
-      const sector = getVal("sector") || getVal("category") || "general";
-      const author = getVal("author") || "TrustValue Research Desk";
-      const featuredImage = getVal("featured_image") || getVal("featuredimage") || "";
+      const content = getVal("content") || getVal("body") || "";
+      const body = content;
+
+      const metaTitle = getVal("meta_title") || getVal("metatitle") || title;
+      const metaDescription = getVal("meta_description") || getVal("metadescription") || directAnswer || title;
+      const featuredImage = getVal("featured_image") || getVal("featuredimage") || `/images/categories/${categorySlug}.jpg`;
+
+      const relatedArticlesStr = getVal("related_articles") || getVal("relatedarticles") || "";
+      const relatedSlugs = relatedArticlesStr
+        ? relatedArticlesStr.split(",").map((s) => s.trim()).filter(Boolean)
+        : [];
+
+      // Parse 5 mandatory FAQ pairs
+      const faqs: { question: string; answer: string }[] = [];
+      for (let i = 1; i <= 5; i++) {
+        const q = getVal(`faq_q${i}`) || getVal(`faqq${i}`);
+        const a = getVal(`faq_a${i}`) || getVal(`faqa${i}`);
+        if (q && a) {
+          faqs.push({ question: q, answer: a });
+        }
+      }
+
+      const author = getVal("author") || getVal("authors") || "Dr. Aris Thorne (Lead Systems Architect)";
+      const authors = getVal("authors")
+        ? getVal("authors").split(",").map((a) => a.trim()).filter(Boolean)
+        : [author];
+
       const statusVal = getVal("status").toLowerCase();
       const status: "draft" | "published" | "scheduled" =
-        statusVal === "published" || statusVal === "scheduled" ? statusVal : "published";
+        statusVal === "published" || statusVal === "scheduled" || statusVal === "draft"
+          ? statusVal
+          : "published";
 
       const tagsRaw = getVal("tags") || getVal("keywords");
-      const keywords = tagsRaw ? tagsRaw.split(",").map((k) => k.trim()).filter(Boolean) : [];
+      const keywords = tagsRaw ? tagsRaw.split(",").map((k) => k.trim()).filter(Boolean) : [categoryName];
 
       articles.push({
         slug,
         title,
         sector,
+        categoryName,
+        categorySlug,
         readTime: `${Math.max(1, Math.ceil(body.split(/\s+/).filter(Boolean).length / 200))} min read`,
         summary: getVal("summary") || directAnswer || title,
         directAnswer,
         body,
+        content,
         status,
-        author,
+        author: authors[0] || author,
+        authors,
         featuredImage,
-        faqData: [],
-        relatedSlugs: [],
+        faqData: faqs,
+        relatedSlugs,
+        relatedArticles: relatedArticlesStr,
         views: Math.floor(Math.random() * 1000) + 100,
         commentsCount: 0,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
         publishedAt: getVal("published_at") || new Date().toISOString(),
         seo: {
-          title: getVal("meta_title") || title,
-          description: getVal("meta_description") || directAnswer || title,
+          title: metaTitle,
+          description: metaDescription,
           focusKeyword: keywords[0] || "",
           keywords,
           schemaType: "Article",
@@ -170,38 +204,58 @@ export function BulkImportClient() {
     const headers = [
       "title",
       "slug",
-      "sector",
-      "author",
-      "summary",
+      "category_name",
+      "category_slug",
       "direct_answer",
       "content",
-      "featured_image",
-      "status",
       "meta_title",
       "meta_description",
-      "tags",
+      "featured_image",
+      "related_articles",
+      "faq_q1",
+      "faq_a1",
+      "faq_q2",
+      "faq_a2",
+      "faq_q3",
+      "faq_a3",
+      "faq_q4",
+      "faq_a4",
+      "faq_q5",
+      "faq_a5",
+      "status",
+      "published_at",
     ].join(",");
 
     const sampleRow = [
-      '"Understanding Health Insurance Waiting Periods"',
-      '"understanding-health-insurance-waiting-periods"',
-      '"healthcare"',
-      '"Dr. Sameer Joshi"',
-      '"A detailed look at standard waiting period clauses under IRDAI guidelines."',
-      '"Pre-existing conditions typically require a 24 to 36 month waiting period under updated IRDAI regulations."',
-      '"### Overview\n\nHealth insurance policies in India carry specific waiting periods for pre-existing diseases..."',
-      '"/images/blogs/health-insurance.jpg"',
+      '"Hardware Telemetry & Silicon Benchmark Architecture"',
+      '"hardware-telemetry-silicon-benchmark-architecture"',
+      '"Hardware & Consumer Tech"',
+      '"hardware-consumer-tech"',
+      '"Enterprise silicon microarchitectures achieve maximum compute efficiency when power delivery telemetry maintains core temperatures below 78 degrees Celsius, delivering a verified 14.8% IPC uplift in mixed-precision workloads."',
+      '"<div class=""tv-authors-byline""><span>Editorial Contributors (EEAT): Dr. Aris Thorne (Lead Systems Architect), Elena Rostova (Senior Empirical Telemetry Analyst)</span></div><h2>Key Strategic Takeaways &amp; Operational Highlights</h2><p>Overview of multicore processor efficiency under continuous thermal constraints.</p><h2>Verified Specifications &amp; Performance Matrix</h2><p>Empirical telemetry demonstrates an average 14.8% IPC uplift in mixed-precision integer workloads.</p><h2>Empirical Benchmark &amp; Architecture Infographic</h2><p>Figure 1: Silicon microarchitecture benchmark telemetry.</p><h2>Frequently Asked Questions &amp; Fact Checks</h2><p>Statutory answers to top architectural queries.</p><section class=""tv-interlinking-hub""><h2>Related Articles &amp; Research Dossiers</h2><p>Sibling research in this batch.</p></section>"',
+      '"Silicon Telemetry & Benchmark Architecture | TrustValue"',
+      '"Authoritative empirical benchmark analysis of enterprise processor architectures, thermal throttling, and sustained multicore IPC metrics."',
+      '"/images/categories/hardware-consumer-tech.jpg"',
+      '"cloud-workload-optimization-guide,server-cooling-efficiency"',
+      '"What statutory benchmark standard governs these measurements?"',
+      '"Evaluated under ISO/IEC 25010 empirical telemetry standards with automated cryptographic verification."',
+      '"How is the 14.8% IPC uplift calculated?"',
+      '"Measured across standard mixed-precision integer and floating-point suites under fixed voltage constraints."',
+      '"What is the recommended maximum thermal ceiling?"',
+      '"Empirical tests indicate thermal throttling begins as die junction temperatures exceed 82 degrees Celsius."',
+      '"Can these benchmarks be cited in corporate procurement dossiers?"',
+      '"Yes, all datasets are cryptographically verified and comply with standard neutral benchmarking rules."',
+      '"How often are benchmark matrices refreshed?"',
+      '"Telemetry models undergo automated 30-day recalculation cycles against live hardware revisions."',
       '"published"',
-      '"Health Insurance Waiting Periods Explained | TrustValue"',
-      '"Comprehensive guide on health insurance waiting periods and IRDAI rules."',
-      '"Health Insurance, IRDAI, Waiting Period"',
+      '"2026-11-19 12:00:00"',
     ].join(",");
 
     const blob = new Blob([`${headers}\n${sampleRow}\n`], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.setAttribute("download", "trustvalue_articles_template.csv");
+    link.setAttribute("download", "TrustValue_Articles_Bulk_22Col_Template.csv");
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);

@@ -128,6 +128,77 @@ export function DirectImportClient({ availableSectors, availableProviders }: Pro
     return items;
   };
 
+  // Convert CSV rows to Blog / Article models (22-column schema)
+  const parseBlogsCsv = (rows: string[][]): any[] => {
+    if (rows.length < 2) return [];
+    const headers = rows[0].map((h) => h.toLowerCase().replace(/[^a-z0-9_]/g, ""));
+    const items: any[] = [];
+
+    for (let r = 1; r < rows.length; r++) {
+      const row = rows[r];
+      const getVal = (key: string) => {
+        const idx = headers.indexOf(key);
+        return idx !== -1 && row[idx] ? row[idx] : "";
+      };
+
+      const title = getVal("title");
+      if (!title) continue;
+
+      const slug = (
+        getVal("slug") ||
+        title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)+/g, "")
+      ).trim();
+
+      const categoryName = getVal("category_name") || getVal("categoryname") || "General";
+      const categorySlug = getVal("category_slug") || getVal("categoryslug") || getVal("sector") || "general";
+      const directAnswer = getVal("direct_answer") || getVal("directanswer") || "";
+      const content = getVal("content") || getVal("body") || "";
+      const metaTitle = getVal("meta_title") || getVal("metatitle") || title;
+      const metaDescription = getVal("meta_description") || getVal("metadescription") || directAnswer || title;
+      const featuredImage = getVal("featured_image") || getVal("featuredimage") || `/images/categories/${categorySlug}.jpg`;
+      const relatedArticles = getVal("related_articles") || getVal("relatedarticles") || "";
+      const statusVal = getVal("status").toLowerCase();
+      const status = statusVal === "draft" ? "draft" : "published";
+      const publishedAt = getVal("published_at") || new Date().toISOString();
+
+      const faqs: { question: string; answer: string }[] = [];
+      for (let i = 1; i <= 5; i++) {
+        const q = getVal(`faq_q${i}`) || getVal(`faqq${i}`);
+        const a = getVal(`faq_a${i}`) || getVal(`faqa${i}`);
+        if (q && a) faqs.push({ question: q, answer: a });
+      }
+
+      items.push({
+        title,
+        slug,
+        categoryName,
+        categorySlug,
+        sector: categorySlug,
+        directAnswer,
+        content,
+        body: content,
+        metaTitle,
+        metaDescription,
+        featuredImage,
+        relatedArticles,
+        relatedSlugs: relatedArticles ? relatedArticles.split(",").map((s) => s.trim()) : [],
+        faqData: faqs,
+        status,
+        publishedAt,
+        author: "TrustValue Research Desk",
+        authors: ["Dr. Aris Thorne (Lead Systems Architect)", "Elena Rostova (Senior Empirical Telemetry Analyst)"],
+        seo: {
+          title: metaTitle,
+          description: metaDescription,
+          focusKeyword: categoryName,
+          keywords: [categoryName, "Audit"],
+          schemaType: "Article",
+        },
+      });
+    }
+    return items;
+  };
+
   // Convert CSV rows to Offering models
   const parseOfferingsCsv = (rows: string[][]): Offering[] => {
     if (rows.length < 2) return [];
@@ -219,6 +290,9 @@ export function DirectImportClient({ availableSectors, availableProviders }: Pro
         setPreviewData(parsed);
       } else if (activeType === "offerings") {
         const parsed = parseOfferingsCsv(rows);
+        setPreviewData(parsed);
+      } else if (activeType === "blogs") {
+        const parsed = parseBlogsCsv(rows);
         setPreviewData(parsed);
       }
     } catch {
@@ -350,6 +424,56 @@ export function DirectImportClient({ availableSectors, availableProviders }: Pro
         '"Suicide exclusion within first 12 months; Adventure sports without rider"',
         '"Zero paperwork claim guarantee; Free terminal illness cover"',
         '"Smoker premium surcharge; Strict tele-medical checks above 45"',
+      ];
+    } else if (activeType === "blogs") {
+      filename = "TrustValue_Articles_Bulk_22Col_Template.csv";
+      headers = [
+        "title",
+        "slug",
+        "category_name",
+        "category_slug",
+        "direct_answer",
+        "content",
+        "meta_title",
+        "meta_description",
+        "featured_image",
+        "related_articles",
+        "faq_q1",
+        "faq_a1",
+        "faq_q2",
+        "faq_a2",
+        "faq_q3",
+        "faq_a3",
+        "faq_q4",
+        "faq_a4",
+        "faq_q5",
+        "faq_a5",
+        "status",
+        "published_at",
+      ];
+      sampleRow = [
+        '"Hardware Telemetry & Silicon Benchmark Architecture"',
+        '"hardware-telemetry-silicon-benchmark-architecture"',
+        '"Hardware & Consumer Tech"',
+        '"hardware-consumer-tech"',
+        '"Enterprise silicon microarchitectures achieve maximum compute efficiency when power delivery telemetry maintains core temperatures below 78 degrees Celsius, delivering a verified 14.8% IPC uplift in mixed-precision workloads."',
+        '"<div class=""tv-authors-byline""><span>Editorial Contributors (EEAT): Dr. Aris Thorne (Lead Systems Architect), Elena Rostova (Senior Empirical Telemetry Analyst)</span></div><h2>Key Strategic Takeaways &amp; Operational Highlights</h2><p>Overview of multicore processor efficiency under continuous thermal constraints.</p><h2>Verified Specifications &amp; Performance Matrix</h2><p>Empirical telemetry demonstrates an average 14.8% IPC uplift in mixed-precision integer workloads.</p><h2>Empirical Benchmark &amp; Architecture Infographic</h2><p>Figure 1: Silicon microarchitecture benchmark telemetry.</p><h2>Frequently Asked Questions &amp; Fact Checks</h2><p>Statutory answers to top architectural queries.</p><section class=""tv-interlinking-hub""><h2>Related Articles &amp; Research Dossiers</h2><p>Sibling research in this batch.</p></section>"',
+        '"Silicon Telemetry & Benchmark Architecture | TrustValue"',
+        '"Authoritative empirical benchmark analysis of enterprise processor architectures, thermal throttling, and sustained multicore IPC metrics."',
+        '"/images/categories/hardware-consumer-tech.jpg"',
+        '"cloud-workload-optimization-guide,server-cooling-efficiency"',
+        '"What statutory benchmark standard governs these measurements?"',
+        '"Evaluated under ISO/IEC 25010 empirical telemetry standards with automated cryptographic verification."',
+        '"How is the 14.8% IPC uplift calculated?"',
+        '"Measured across standard mixed-precision integer and floating-point suites under fixed voltage constraints."',
+        '"What is the recommended maximum thermal ceiling?"',
+        '"Empirical tests indicate thermal throttling begins as die junction temperatures exceed 82 degrees Celsius."',
+        '"Can these benchmarks be cited in corporate procurement dossiers?"',
+        '"Yes, all datasets are cryptographically verified and comply with standard neutral benchmarking rules."',
+        '"How often are benchmark matrices refreshed?"',
+        '"Telemetry models undergo automated 30-day recalculation cycles against live hardware revisions."',
+        '"published"',
+        '"2026-11-19 12:00:00"',
       ];
     }
 

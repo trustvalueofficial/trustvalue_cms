@@ -1,8 +1,8 @@
 import { FRONTEND_URL } from "./config";
 
 export interface RevalidationPayload {
-  entityType: "sector" | "blog" | "category" | "provider" | "offering";
-  slug: string;
+  entityType: "sector" | "blog" | "category" | "provider" | "offering" | "seo";
+  slug?: string;
   action: "create" | "update" | "delete" | "publish";
   secretToken?: string;
 }

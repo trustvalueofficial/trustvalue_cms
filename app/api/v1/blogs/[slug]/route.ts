@@ -34,7 +34,7 @@ export async function GET(req: NextRequest, { params }: Context) {
     {
       headers: {
         "Access-Control-Allow-Origin": "*",
-        "Cache-Control": "public, s-maxage=60, stale-while-revalidate=300",
+        "Cache-Control": "no-cache, no-store, must-revalidate",
       },
     }
   );

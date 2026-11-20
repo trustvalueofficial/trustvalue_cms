@@ -100,16 +100,18 @@ export interface BlogPost {
   summary: string;
   directAnswer?: string;
   body: string;
+  content?: string;
   status: ContentStatus;
   author: string;
-  tags?: string[];
-  categoryId?: string;
+  authors?: string[];
+  categoryName?: string;
+  categorySlug?: string;
   featuredImage?: string;
   faqData?: FAQItem[];
   views?: number;
   commentsCount?: number;
-  indexedAt?: string;
   relatedSlugs?: string[];
+  relatedArticles?: string;
   createdAt: string;
   updatedAt: string;
   publishedAt?: string;
@@ -226,5 +228,15 @@ export interface ResolvedCategory {
   path: string[];
   level: number;
   offeringsCount: number;
+}
+
+export interface GlobalSeoConfig {
+  canonicalBase: string;
+  siteTitleTemplate: string;
+  allowAiBots: boolean;
+  robotsTxt: string;
+  llmsTxt: string;
+  updatedAt: string;
+  lastEditedBy?: string;
 }
 

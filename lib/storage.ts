@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { SectorConfig, BlogPost, AuditEvent, Provider, Offering, ResolvedCategory } from "./types";
+import { SectorConfig, BlogPost, AuditEvent, Provider, Offering, ResolvedCategory, GlobalSeoConfig } from "./types";
 
 interface ContentDirs {
   primary: string;
@@ -49,6 +49,24 @@ function writeJsonAtomic(filePath: string, data: any): void {
     fs.renameSync(tempPath, filePath);
   } catch {
     // Windows fallback if destination is momentarily locked
+    fs.copyFileSync(tempPath, filePath);
+    try {
+      fs.unlinkSync(tempPath);
+    } catch {}
+  }
+}
+
+// Atomic text write helper
+function writeTextAtomic(filePath: string, text: string): void {
+  const dir = path.dirname(filePath);
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
+  const tempPath = `${filePath}.tmp.${Date.now()}.${Math.random().toString(36).slice(2, 8)}`;
+  fs.writeFileSync(tempPath, text, "utf8");
+  try {
+    fs.renameSync(tempPath, filePath);
+  } catch {
     fs.copyFileSync(tempPath, filePath);
     try {
       fs.unlinkSync(tempPath);
@@ -911,5 +929,99 @@ export function addCategoryToSector(
   });
 
   return true;
+}
+
+/* ----------------------------- SEO & Crawl Directives ----------------------------- */
+
+export const DEFAULT_SEO_CONFIG: GlobalSeoConfig = {
+  canonicalBase: "https://trustvalue.ai",
+  siteTitleTemplate: "%s | TrustValue Legal & Regulatory Audit",
+  allowAiBots: true,
+  robotsTxt: `# Default TrustValue Production robots.txt
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /admin/
+Disallow: /dashboard/
+
+User-agent: GPTBot
+Allow: /
+
+User-agent: ClaudeBot
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: CCBot
+Disallow: /
+
+Sitemap: https://trustvalue.ai/sitemap.xml`,
+  llmsTxt: `# TrustValue.ai - Statutory Audit & Telemetry Knowledge Base
+
+> TrustValue is an independent regulatory compliance and telemetry audit engine covering Insurance, Real Estate, Banking, and Healthcare sectors in India.
+
+## Knowledge Graph & Primary Archives
+- [Insurance & Claims SLA](/category/insurance): IRDAI Master Circular, 30-Day SLA, Section 45 Incontestability Precedence.
+- [Real Estate & Escrow](/category/real-estate): MahaRERA Usable Carpet Area guidelines, builder delay compensation, Section 18 penalty norms.
+- [Banking & Lending](/category/banking): RBI floating rate home loan reset directives, ombudsman escalation tiers.
+
+## Verified Telemetry & Data Sources
+- Empirical Benchmark Matrix: ISO/IEC 25010 Evaluated, IS 19000:2022 Statutory Standard.
+- Independent Audit Ledger: Cryptographically verified telemetry logs.
+
+## API & Feeds
+- JSON Data: Available via /api/v1/ endpoints.
+- Sitemap: /sitemap.xml`,
+  updatedAt: new Date().toISOString(),
+};
+
+export function getSeoConfig(): GlobalSeoConfig {
+  const { primary, mirrors } = findContentDirs();
+  const primaryFile = path.join(primary, "seo", "seo-config.json");
+  if (fs.existsSync(primaryFile)) {
+    try {
+      const data = JSON.parse(fs.readFileSync(primaryFile, "utf8"));
+      return { ...DEFAULT_SEO_CONFIG, ...data };
+    } catch {}
+  }
+
+  for (const m of mirrors) {
+    const f = path.join(m, "seo", "seo-config.json");
+    if (fs.existsSync(f)) {
+      try {
+        const data = JSON.parse(fs.readFileSync(f, "utf8"));
+        return { ...DEFAULT_SEO_CONFIG, ...data };
+      } catch {}
+    }
+  }
+
+  return DEFAULT_SEO_CONFIG;
+}
+
+export function saveSeoConfig(patch: Partial<GlobalSeoConfig>, editorName = "Admin"): GlobalSeoConfig {
+  const current = getSeoConfig();
+  const updated: GlobalSeoConfig = {
+    ...current,
+    ...patch,
+    updatedAt: new Date().toISOString(),
+    lastEditedBy: editorName,
+  };
+
+  const { primary, mirrors } = findContentDirs();
+  const allDirs = [primary, ...mirrors];
+
+  for (const d of allDirs) {
+    const dir = path.join(d, "seo");
+    writeJsonAtomic(path.join(dir, "seo-config.json"), updated);
+    if (updated.robotsTxt !== undefined) {
+      writeTextAtomic(path.join(dir, "robots.txt"), updated.robotsTxt);
+    }
+    if (updated.llmsTxt !== undefined) {
+      writeTextAtomic(path.join(dir, "llms.txt"), updated.llmsTxt);
+    }
+  }
+
+  return updated;
 }
 

@@ -61,7 +61,7 @@ export function BlogsClient({ initialBlogs }: Props) {
         b.slug.toLowerCase().includes(query.toLowerCase()) ||
         b.author.toLowerCase().includes(query.toLowerCase());
       const matchesSector = selectedSector === "all" || b.sector === selectedSector;
-      const matchesCategory = selectedCategory === "all" || b.categoryId === selectedCategory;
+      const matchesCategory = selectedCategory === "all" || b.categorySlug === selectedCategory || b.sector === selectedCategory;
       const matchesStatus =
         statusTab === "all" ||
         (statusTab === "published" && b.status === "published") ||
@@ -486,14 +486,8 @@ export function BlogsClient({ initialBlogs }: Props) {
                           </span>
                           {blog.status === "published" && (
                             <div style={{ marginTop: "4px" }}>
-                              <span
-                                className={`indexed-tag ${blog.indexedAt ? "indexed" : "unindexed"}`}
-                              >
-                                {blog.indexedAt ? (
-                                  <>✅ Indexed</>
-                                ) : (
-                                  <>⏳ Unindexed</>
-                                )}
+                              <span className="indexed-tag indexed">
+                                ✅ Live
                               </span>
                             </div>
                           )}

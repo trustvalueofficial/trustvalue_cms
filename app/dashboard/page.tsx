@@ -45,7 +45,7 @@ export default function DashboardOverviewPage() {
             letterSpacing: "0.5px",
             marginBottom: "8px",
           }}>
-            <Sparkles size={14} /> Agency-Orchestrated Content Engine
+            <Sparkles size={14} /> Empirical Research &amp; Publishing Engine
           </div>
           <h2 style={{ fontSize: "24px", fontWeight: 700, letterSpacing: "-0.5px", marginBottom: "8px" }}>
             TrustValue Content &amp; Editorial Governance Core
