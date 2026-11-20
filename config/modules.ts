@@ -161,6 +161,17 @@ export const CMS_MODULES: CMSModule[] = [
     description: "Manage homepage hero copy, lead paragraph, trust metrics, promises, and showcase",
     status: "active",
   },
+  {
+    id: "static_blog",
+    label: "2. Blog Page",
+    href: "/dashboard/static/blog",
+    iconName: "FileText",
+    group: "static",
+    badge: "Archive Hero",
+    minRole: "editor",
+    description: "Manage blog archive hero headline, badge, subtitle, and search placeholder",
+    status: "active",
+  },
 
   // --- 4. SEO ---
   {

@@ -347,5 +347,18 @@ export interface HomePageContent {
   lastEditedBy?: string;
 }
 
+export interface BlogPageContent {
+  badge: string;
+  title: string;
+  description: string;
+  searchPlaceholder: string;
+  seo?: {
+    title: string;
+    description: string;
+  };
+  updatedAt?: string;
+  lastEditedBy?: string;
+}
+
 
 

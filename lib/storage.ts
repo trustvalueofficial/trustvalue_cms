@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { SectorConfig, BlogPost, AuditEvent, Provider, Offering, ResolvedCategory, GlobalSeoConfig, HomePageContent, BlogCategory } from "./types";
+import { SectorConfig, BlogPost, AuditEvent, Provider, Offering, ResolvedCategory, GlobalSeoConfig, HomePageContent, BlogPageContent, BlogCategory } from "./types";
 
 interface ContentDirs {
   primary: string;
@@ -1360,6 +1360,71 @@ export function saveHomePageContent(data: HomePageContent, editorName = "Admin")
     entityType: "system",
     entityId: "static_home",
     details: `Updated Home Page static content and trust metrics`,
+  });
+
+  return true;
+}
+
+export const DEFAULT_BLOG_PAGE: BlogPageContent = {
+  badge: "TrustValue Knowledge Hub",
+  title: "Articles, Insights & Regulatory Guides",
+  description: "Evidence-backed consumer guides, statutory explainers, and regulatory circular breakdowns audited by our research desk.",
+  searchPlaceholder: "Search all research guides, statutory circulars, laws, or keywords...",
+  seo: {
+    title: "TrustValue | Articles, Insights & Regulatory Guides",
+    description: "Evidence-backed consumer guides, statutory explainers, and regulatory circular breakdowns audited by our research desk."
+  }
+};
+
+export function getBlogPageContent(): BlogPageContent {
+  const { primary, mirrors } = findContentDirs();
+  const primaryFile = path.join(primary, "static", "blog.json");
+  if (fs.existsSync(primaryFile)) {
+    try {
+      const data = JSON.parse(fs.readFileSync(primaryFile, "utf8"));
+      return { ...DEFAULT_BLOG_PAGE, ...data };
+    } catch {}
+  }
+
+  for (const m of mirrors) {
+    const f = path.join(m, "static", "blog.json");
+    if (fs.existsSync(f)) {
+      try {
+        const data = JSON.parse(fs.readFileSync(f, "utf8"));
+        return { ...DEFAULT_BLOG_PAGE, ...data };
+      } catch {}
+    }
+  }
+
+  return DEFAULT_BLOG_PAGE;
+}
+
+export function saveBlogPageContent(data: BlogPageContent, editorName = "Admin"): boolean {
+  const now = new Date().toISOString();
+  const updated: BlogPageContent = {
+    ...data,
+    updatedAt: now,
+    lastEditedBy: editorName,
+  };
+
+  const { primary, mirrors } = findContentDirs();
+  const allDirs = [primary, ...mirrors];
+
+  for (const d of allDirs) {
+    const dir = path.join(d, "static");
+    writeJsonAtomic(path.join(dir, "blog.json"), updated);
+  }
+
+  recordAudit({
+    id: `aud_${Date.now()}`,
+    timestamp: now,
+    userId: "active_user",
+    userName: editorName,
+    role: "admin",
+    action: "update",
+    entityType: "system",
+    entityId: "static_blog",
+    details: `Updated Blog Page static content and hero copy`,
   });
 
   return true;
