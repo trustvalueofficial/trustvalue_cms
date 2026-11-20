@@ -2,7 +2,7 @@
 
 import { useState, useMemo } from "react";
 import Link from "next/link";
-import { Package, Search, ExternalLink, Building2, FolderTree, Layers, Sparkles, CheckCircle2, Plus, X, Check, Edit3, Trash2 } from "lucide-react";
+import { Package, Search, ExternalLink, Building2, FolderTree, Layers, CheckCircle2, Plus, X, Check, Edit3, Trash2 } from "lucide-react";
 import { Offering } from "../../../lib/types";
 
 interface EnrichedOffering extends Offering {
@@ -193,62 +193,14 @@ export function OfferingsClient({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
-      {/* Header */}
-      <div style={{
-        background: "linear-gradient(135deg, rgba(245,158,11,0.12) 0%, rgba(15,23,42,0.85) 100%)",
-        border: "1px solid rgba(245,158,11,0.3)",
-        borderRadius: "14px",
-        padding: "24px 28px",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "space-between",
-      }}>
-        <div>
-          <div style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "6px",
-            fontSize: "12px",
-            color: "var(--accent-amber)",
-            fontWeight: 700,
-            textTransform: "uppercase",
-            letterSpacing: "0.5px",
-            marginBottom: "6px"
-          }}>
-            <Sparkles size={14} /> Relational Plan &amp; Product Offerings
-          </div>
-          <h2 style={{ fontSize: "22px", fontWeight: 700, color: "var(--text-primary)", margin: "0 0 6px 0" }}>
-            Products, Plans &amp; Schemes
-          </h2>
-          <p style={{ fontSize: "14px", color: "var(--text-secondary)", margin: 0, maxWidth: "680px" }}>
-            Stored in <code style={{ color: "#38bdf8" }}>content/offerings/*.json</code>. Every offering is relational: it belongs to a <strong style={{ color: "#f8fafc" }}>Sector</strong>, is underwritten by a <strong style={{ color: "#f8fafc" }}>Provider Brand</strong>, and files under a <strong style={{ color: "#f8fafc" }}>Category</strong>.
-          </p>
-        </div>
-
-        <div style={{
-          padding: "12px 18px",
-          borderRadius: "10px",
-          background: "rgba(15,23,42,0.8)",
-          border: "1px solid var(--border-subtle)",
-          textAlign: "center"
-        }}>
-          <div style={{ fontSize: "24px", fontWeight: 800, color: "var(--accent-amber)" }}>{offerings.length}</div>
-          <div style={{ fontSize: "11px", color: "var(--text-muted)", textTransform: "uppercase", fontWeight: 600 }}>
-            Active Offerings
-          </div>
-        </div>
-      </div>
-
       {/* Toolbar (Sticky Pinned) */}
       <div
         className="sticky-filter-bar"
         style={{
           display: "flex",
-          flexWrap: "wrap",
-          alignItems: "center",
-          justifyContent: "space-between",
+          flexDirection: "column",
           gap: "14px",
-          padding: "14px 18px",
+          padding: "16px 20px",
         }}
       >
         {/* Sector Pills */}
@@ -293,9 +245,9 @@ export function OfferingsClient({
           })}
         </div>
 
-        {/* Search & Add Button */}
-        <div style={{ display: "flex", alignItems: "center", gap: "10px", flex: "1 1 320px", justifyContent: "flex-end" }}>
-          <div style={{ position: "relative", minWidth: "220px", maxWidth: "340px", flex: 1 }}>
+        {/* Search & Add Button (Centered) */}
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "12px", width: "100%", paddingTop: "2px" }}>
+          <div style={{ position: "relative", width: "100%", maxWidth: "440px" }}>
             <Search size={15} style={{ position: "absolute", left: "12px", top: "50%", transform: "translateY(-50%)", color: "#64748b" }} />
             <input
               type="text"
@@ -304,8 +256,8 @@ export function OfferingsClient({
               onChange={(e) => setSearchQuery(e.target.value)}
               style={{
                 width: "100%",
-                padding: "7px 12px 7px 34px",
-                borderRadius: "6px",
+                padding: "8px 12px 8px 36px",
+                borderRadius: "8px",
                 background: "var(--bg-main)",
                 border: "1px solid var(--border-subtle)",
                 color: "var(--text-primary)",
@@ -320,11 +272,12 @@ export function OfferingsClient({
             className="btn btn-primary"
             style={{
               whiteSpace: "nowrap",
-              padding: "7px 14px",
+              padding: "8px 16px",
               display: "inline-flex",
               alignItems: "center",
               gap: "6px",
               fontSize: "13px",
+              borderRadius: "8px",
               background: "#f59e0b",
               borderColor: "#f59e0b",
               color: "#451a03",
@@ -543,31 +496,39 @@ export function OfferingsClient({
 
       {/* Create Plan / Offering Modal */}
       {isModalOpen && (
-        <div style={{
-          position: "fixed",
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          background: "rgba(0,0,0,0.75)",
-          backdropFilter: "blur(4px)",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          zIndex: 9999,
-          padding: "20px",
-        }}>
-          <div style={{
-            background: "var(--bg-card)",
-            border: "1px solid var(--border-subtle)",
-            borderRadius: "14px",
-            width: "100%",
-            maxWidth: "600px",
-            padding: "24px 28px",
-            boxShadow: "0 20px 40px rgba(0,0,0,0.5)",
-            maxHeight: "90vh",
-            overflowY: "auto"
-          }}>
+        <div
+          onClick={() => setIsModalOpen(false)}
+          style={{
+            position: "fixed",
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            background: "rgba(0,0,0,0.75)",
+            backdropFilter: "blur(4px)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 9999,
+            padding: "20px",
+            cursor: "pointer",
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              cursor: "default",
+              background: "var(--bg-card)",
+              border: "1px solid var(--border-subtle)",
+              borderRadius: "14px",
+              width: "100%",
+              maxWidth: "600px",
+              padding: "24px 28px",
+              boxShadow: "0 20px 40px rgba(0,0,0,0.5)",
+              maxHeight: "90vh",
+              overflowY: "auto",
+            }}
+          >
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "18px" }}>
               <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                 <Package size={20} style={{ color: "var(--accent-amber)" }} />

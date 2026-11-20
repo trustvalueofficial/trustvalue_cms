@@ -17,6 +17,7 @@ import {
   Layers,
 } from "lucide-react";
 import { FRONTEND_URL } from "../../../lib/config";
+import { PageSeoAuditor, BlueprintKnowledgeHub } from "../../../components/seocomponent";
 
 interface SeoConfigState {
   canonicalBase: string;
@@ -74,7 +75,7 @@ export default function GlobalSeoPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<"directives" | "canonical" | "sitemap">("directives");
+  const [activeTab, setActiveTab] = useState<"auditor" | "blueprint" | "directives" | "canonical" | "sitemap">("auditor");
   const [activeSubTab, setActiveSubTab] = useState<"robots" | "llms">("robots");
   const [sitemapStatus, setSitemapStatus] = useState("Synchronized (18 Sectors + 3 Blogs + 24 Hubs)");
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -225,8 +226,41 @@ export default function GlobalSeoPage() {
         </div>
       )}
 
-      {/* Navigation Tabs */}
-      <div style={{ display: "flex", gap: "8px", borderBottom: "1px solid var(--border-subtle)", paddingBottom: "12px" }}>
+      {/* Navigation Tabs (Scrollable & Blueprint at end) */}
+      <div
+        style={{
+          display: "flex",
+          gap: "8px",
+          borderBottom: "1px solid var(--border-subtle)",
+          paddingBottom: "10px",
+          overflowX: "auto",
+          whiteSpace: "nowrap",
+          flexWrap: "nowrap",
+          scrollbarWidth: "thin",
+          alignItems: "center",
+        }}
+      >
+        <button
+          onClick={() => setActiveTab("auditor")}
+          style={{
+            padding: "8px 16px",
+            borderRadius: "8px",
+            fontSize: "13.5px",
+            fontWeight: activeTab === "auditor" ? 700 : 500,
+            background: activeTab === "auditor" ? "var(--accent-blue)" : "transparent",
+            color: activeTab === "auditor" ? "#fff" : "var(--text-secondary)",
+            border: "none",
+            cursor: "pointer",
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "8px",
+            whiteSpace: "nowrap",
+            flexShrink: 0,
+          }}
+        >
+          <Sparkles size={16} /> 🎯 Page SEO &amp; AEO Auditor (274 URLs)
+        </button>
+
         <button
           onClick={() => setActiveTab("directives")}
           style={{
@@ -241,6 +275,8 @@ export default function GlobalSeoPage() {
             display: "inline-flex",
             alignItems: "center",
             gap: "8px",
+            whiteSpace: "nowrap",
+            flexShrink: 0,
           }}
         >
           <FileCode size={16} /> robots.txt &amp; llms.txt Directives
@@ -260,6 +296,8 @@ export default function GlobalSeoPage() {
             display: "inline-flex",
             alignItems: "center",
             gap: "8px",
+            whiteSpace: "nowrap",
+            flexShrink: 0,
           }}
         >
           <Globe size={16} /> Canonical &amp; Title Formatting
@@ -279,11 +317,40 @@ export default function GlobalSeoPage() {
             display: "inline-flex",
             alignItems: "center",
             gap: "8px",
+            whiteSpace: "nowrap",
+            flexShrink: 0,
           }}
         >
           <RefreshCw size={16} /> Sitemaps &amp; Quality Checklist
         </button>
+
+        <button
+          onClick={() => setActiveTab("blueprint")}
+          style={{
+            padding: "8px 16px",
+            borderRadius: "8px",
+            fontSize: "13.5px",
+            fontWeight: activeTab === "blueprint" ? 700 : 500,
+            background: activeTab === "blueprint" ? "var(--accent-blue)" : "transparent",
+            color: activeTab === "blueprint" ? "#fff" : "var(--text-secondary)",
+            border: "none",
+            cursor: "pointer",
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "8px",
+            whiteSpace: "nowrap",
+            flexShrink: 0,
+          }}
+        >
+          <Code2 size={16} /> 📘 Blueprint v2 Knowledge Hub (All 22 Tags &amp; Guidelines)
+        </button>
       </div>
+
+      {/* TAB 0: PAGE-BY-PAGE BLUEPRINT V2 AUDITOR */}
+      {activeTab === "auditor" && <PageSeoAuditor />}
+
+      {/* TAB 1: BLUEPRINT V2 ENCYCLOPEDIA & GUIDELINES */}
+      {activeTab === "blueprint" && <BlueprintKnowledgeHub />}
 
       {/* TAB 1: EDITABLE ROBOTS.TXT & LLMS.TXT */}
       {activeTab === "directives" && (

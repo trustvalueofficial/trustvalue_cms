@@ -2,7 +2,7 @@
 
 import { useState, useMemo } from "react";
 import Link from "next/link";
-import { Building2, Search, ExternalLink, Package, Globe, ShieldCheck, Sparkles, Layers, Plus, X, Check, Edit3, Trash2 } from "lucide-react";
+import { Building2, Search, ExternalLink, Package, Globe, ShieldCheck, Layers, Plus, X, Check, Edit3, Trash2 } from "lucide-react";
 import { Provider } from "../../../lib/types";
 
 interface EnrichedProvider extends Provider {
@@ -155,62 +155,14 @@ export function ProvidersClient({ initialProviders, availableSectors = [] }: Pro
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
-      {/* Header */}
-      <div style={{
-        background: "linear-gradient(135deg, rgba(16,185,129,0.12) 0%, rgba(15,23,42,0.85) 100%)",
-        border: "1px solid rgba(16,185,129,0.3)",
-        borderRadius: "14px",
-        padding: "24px 28px",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "space-between",
-      }}>
-        <div>
-          <div style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "6px",
-            fontSize: "12px",
-            color: "var(--accent-emerald)",
-            fontWeight: 700,
-            textTransform: "uppercase",
-            letterSpacing: "0.5px",
-            marginBottom: "6px"
-          }}>
-            <Sparkles size={14} /> Registered Institutional Directory
-          </div>
-          <h2 style={{ fontSize: "22px", fontWeight: 700, color: "var(--text-primary)", margin: "0 0 6px 0" }}>
-            Providers &amp; Registered Brands
-          </h2>
-          <p style={{ fontSize: "14px", color: "var(--text-secondary)", margin: 0, maxWidth: "680px" }}>
-            Real institution profiles stored in <code style={{ color: "#38bdf8" }}>content/providers.json</code>. Each provider can operate across multiple sectors, with statutory registration numbers and verified products.
-          </p>
-        </div>
-
-        <div style={{
-          padding: "12px 18px",
-          borderRadius: "10px",
-          background: "rgba(15,23,42,0.8)",
-          border: "1px solid var(--border-subtle)",
-          textAlign: "center"
-        }}>
-          <div style={{ fontSize: "24px", fontWeight: 800, color: "var(--accent-emerald)" }}>{providers.length}</div>
-          <div style={{ fontSize: "11px", color: "var(--text-muted)", textTransform: "uppercase", fontWeight: 600 }}>
-            Audited Brands
-          </div>
-        </div>
-      </div>
-
       {/* Toolbar (Sticky Pinned) */}
       <div
         className="sticky-filter-bar"
         style={{
           display: "flex",
-          flexWrap: "wrap",
-          alignItems: "center",
-          justifyContent: "space-between",
+          flexDirection: "column",
           gap: "14px",
-          padding: "14px 18px",
+          padding: "16px 20px",
         }}
       >
         {/* Sector Pills */}
@@ -255,9 +207,9 @@ export function ProvidersClient({ initialProviders, availableSectors = [] }: Pro
           })}
         </div>
 
-        {/* Search & Add Button */}
-        <div style={{ display: "flex", alignItems: "center", gap: "10px", flex: "1 1 320px", justifyContent: "flex-end" }}>
-          <div style={{ position: "relative", minWidth: "220px", maxWidth: "340px", flex: 1 }}>
+        {/* Search & Add Button (Centered) */}
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "12px", width: "100%", paddingTop: "2px" }}>
+          <div style={{ position: "relative", width: "100%", maxWidth: "440px" }}>
             <Search size={15} style={{ position: "absolute", left: "12px", top: "50%", transform: "translateY(-50%)", color: "#64748b" }} />
             <input
               type="text"
@@ -266,8 +218,8 @@ export function ProvidersClient({ initialProviders, availableSectors = [] }: Pro
               onChange={(e) => setSearchQuery(e.target.value)}
               style={{
                 width: "100%",
-                padding: "7px 12px 7px 34px",
-                borderRadius: "6px",
+                padding: "8px 12px 8px 36px",
+                borderRadius: "8px",
                 background: "var(--bg-main)",
                 border: "1px solid var(--border-subtle)",
                 color: "var(--text-primary)",
@@ -282,11 +234,12 @@ export function ProvidersClient({ initialProviders, availableSectors = [] }: Pro
             className="btn btn-primary"
             style={{
               whiteSpace: "nowrap",
-              padding: "7px 14px",
+              padding: "8px 16px",
               display: "inline-flex",
               alignItems: "center",
               gap: "6px",
               fontSize: "13px",
+              borderRadius: "8px",
               background: "#10b981",
               borderColor: "#10b981",
               color: "#064e3b",

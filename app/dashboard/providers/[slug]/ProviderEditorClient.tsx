@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -34,23 +34,52 @@ interface SectorOption {
 interface Props {
   initialProvider: Provider | null;
   slug: string;
+  targetSector?: string;
   availableSectors: SectorOption[];
   linkedOfferings: Offering[];
+  highlightMissing?: boolean;
+  missingKeys?: string[];
 }
 
 export function ProviderEditorClient({
   initialProvider,
   slug,
+  targetSector,
   availableSectors,
   linkedOfferings,
+  highlightMissing = false,
+  missingKeys = [],
 }: Props) {
   const router = useRouter();
   const isNew = slug === "new";
 
+  const [dismissNotice, setDismissNotice] = useState(false);
+  const [isHighlightActive, setIsHighlightActive] = useState(() => {
+    if (highlightMissing) return true;
+    if (typeof window !== "undefined") {
+      return new URLSearchParams(window.location.search).get("highlightMissing") === "true";
+    }
+    return false;
+  });
+
+  const activeMissingKeys = useMemo(() => {
+    const set = new Set<string>(missingKeys);
+    if (typeof window !== "undefined") {
+      const spMissing = new URLSearchParams(window.location.search).get("missing");
+      if (spMissing) {
+        spMissing.split(",").forEach((k) => set.add(k.trim()));
+      }
+    }
+    return set;
+  }, [missingKeys]);
+
+  const shouldHighlight = Boolean(isHighlightActive && !dismissNotice);
+
   const defaultSector =
-    initialProvider?.sectors && Object.keys(initialProvider.sectors).length > 0
+    targetSector ||
+    (initialProvider?.sectors && Object.keys(initialProvider.sectors).length > 0
       ? Object.keys(initialProvider.sectors)[0]
-      : availableSectors[0]?.slug || "insurance";
+      : availableSectors[0]?.slug || "insurance");
 
   const [selectedSector, setSelectedSector] = useState<string>(defaultSector);
 
@@ -69,6 +98,11 @@ export function ProviderEditorClient({
   };
 
   const [description, setDescription] = useState(prof.description || "");
+  const [aboutText, setAboutText] = useState(
+    prof.aboutContent && prof.aboutContent.length > 0
+      ? prof.aboutContent.join("\n\n")
+      : ""
+  );
   const [registration, setRegistration] = useState(prof.registration || "IRDAI-REG-101");
 
   // Trust telemetry
@@ -164,6 +198,46 @@ export function ProviderEditorClient({
     setFaqs(updated);
   };
 
+  // Dynamic missing flags for SEO Blueprint highlighting
+  const isNameMissing = shouldHighlight && (!name.trim() || activeMissingKeys.has("h1_single") || activeMissingKeys.has("primary_intent"));
+  const isSlugMissing = shouldHighlight && (!providerSlug.trim() || activeMissingKeys.has("canonical"));
+  const isWebsiteMissing = shouldHighlight && (!website.trim() || activeMissingKeys.has("canonical"));
+  const isDescriptionMissing = shouldHighlight && (!description.trim() || description.length < 50 || activeMissingKeys.has("meta_desc") || activeMissingKeys.has("meta_desc_short") || activeMissingKeys.has("meta_desc_length") || activeMissingKeys.has("direct_answer"));
+  const isAboutMissing = shouldHighlight && (!aboutText.trim() || activeMissingKeys.has("h2_subtopics"));
+  const isRegistrationMissing = shouldHighlight && (!registration.trim() || activeMissingKeys.has("eeat_trust"));
+  const isTrustScoreMissing = shouldHighlight && (!trustScore.trim() || activeMissingKeys.has("table_specs"));
+  const isClaimRatioMissing = shouldHighlight && (!claimRatio.trim() || activeMissingKeys.has("table_specs"));
+  const isFactsMissing = shouldHighlight && (facts.length === 0 || activeMissingKeys.has("table_specs"));
+  const isFaqsMissing = shouldHighlight && (faqs.length === 0 || activeMissingKeys.has("faqs_aeo"));
+
+  const missingIssuesList = [
+    isNameMissing && "Brand / Provider Name (H1 Headline)",
+    isSlugMissing && "Permanent Brand Slug",
+    isWebsiteMissing && "Official Website URL",
+    isDescriptionMissing && "Overview / Direct Answer (AEO)",
+    isAboutMissing && "About Brand & Thematic Subtopics (H2-H3 Architecture)",
+    isRegistrationMissing && "Regulatory Registration Number (E-E-A-T Credential)",
+    isTrustScoreMissing && "Authenticity Trust Score",
+    isClaimRatioMissing && "Claim Settlement Ratio",
+    isFactsMissing && "Specs / Facts Table",
+    isFaqsMissing && "FAQ Structured Data (FAQPage Schema)",
+  ].filter(Boolean) as string[];
+
+  const finalMissingIssues = missingIssuesList.length > 0
+    ? missingIssuesList
+    : shouldHighlight && activeMissingKeys.size > 0
+      ? Array.from(activeMissingKeys).map((k) => k.replace(/_/g, " ").toUpperCase())
+      : shouldHighlight
+        ? ["About Brand Subtopics (H2-H3)", "Specs & Facts Table"]
+        : [];
+
+  const redFieldStyle: React.CSSProperties = {
+    border: "2px solid #ef4444",
+    outline: "2px solid #ef4444",
+    boxShadow: "0 0 0 3px rgba(239, 68, 68, 0.25)",
+    backgroundColor: "rgba(239, 68, 68, 0.05)",
+  };
+
   // Save Provider
   const handleSave = async () => {
     if (!name.trim() || !providerSlug.trim()) {
@@ -173,6 +247,11 @@ export function ProviderEditorClient({
 
     setIsSaving(true);
     setNotice(null);
+
+    const aboutContentParsed = aboutText
+      .split(/\n\s*\n/)
+      .map((p) => p.trim())
+      .filter(Boolean);
 
     const payload: Provider = {
       slug: providerSlug.trim(),
@@ -185,6 +264,7 @@ export function ProviderEditorClient({
         [selectedSector]: {
           description: description.trim() || `${name} corporate trust profile and statutory audit telemetry.`,
           registration: registration.trim() || undefined,
+          aboutContent: aboutContentParsed.length > 0 ? aboutContentParsed : undefined,
           trust: {
             "Trust Score": trustScore.trim(),
             "Claim Settlement Ratio": claimRatio.trim(),
@@ -355,6 +435,55 @@ export function ProviderEditorClient({
         </div>
       </div>
 
+      {/* SEO Blueprint Audit Fix Banner */}
+      {shouldHighlight && finalMissingIssues.length > 0 && (
+        <div
+          style={{
+            backgroundColor: "rgba(239, 68, 68, 0.12)",
+            border: "2px solid #ef4444",
+            borderRadius: "10px",
+            padding: "14px 18px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "12px",
+            boxShadow: "0 4px 14px rgba(239, 68, 68, 0.15)",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "flex-start", gap: "10px" }}>
+            <span style={{ fontSize: "20px", lineHeight: 1 }}>🚨</span>
+            <div>
+              <div style={{ fontSize: "14px", fontWeight: 700, color: "#fca5a5" }}>
+                On-Page SEO Blueprint: {finalMissingIssues.length} Missing Element{finalMissingIssues.length > 1 ? "s" : ""} Highlighted in Red
+              </div>
+              <div style={{ fontSize: "12px", color: "#fecaca", marginTop: "2px" }}>
+                The fields with red borders below need attention to achieve an Index-Ready score:{" "}
+                <b>{finalMissingIssues.join(", ")}</b>
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setDismissNotice(true);
+              setIsHighlightActive(false);
+            }}
+            style={{
+              background: "rgba(239, 68, 68, 0.2)",
+              border: "1px solid rgba(239, 68, 68, 0.4)",
+              color: "#fecaca",
+              padding: "5px 10px",
+              borderRadius: "6px",
+              cursor: "pointer",
+              fontSize: "12px",
+              fontWeight: 600,
+            }}
+          >
+            Dismiss Alert ✕
+          </button>
+        </div>
+      )}
+
       {/* Status Notice */}
       {notice && (
         <div
@@ -409,8 +538,11 @@ export function ProviderEditorClient({
 
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "14px" }}>
               <div>
-                <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "5px" }}>
-                  Official Brand / Entity Name *
+                <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: "12px", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "5px" }}>
+                  <span>Official Brand / Entity Name *</span>
+                  {isNameMissing && (
+                    <span style={{ color: "#ef4444", fontSize: "11px", fontWeight: 700 }}>🚨 Missing / Needs Fix</span>
+                  )}
                 </label>
                 <input
                   type="text"
@@ -418,14 +550,21 @@ export function ProviderEditorClient({
                   onChange={(e) => handleNameChange(e.target.value)}
                   placeholder="e.g. HDFC Life Insurance"
                   className="input-field"
-                  style={{ width: "100%", padding: "9px 12px" }}
+                  style={{
+                    width: "100%",
+                    padding: "9px 12px",
+                    ...(isNameMissing ? redFieldStyle : {}),
+                  }}
                   required
                 />
               </div>
 
               <div>
-                <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "5px" }}>
-                  Permanent Brand Slug *
+                <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: "12px", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "5px" }}>
+                  <span>Permanent Brand Slug *</span>
+                  {isSlugMissing && (
+                    <span style={{ color: "#ef4444", fontSize: "11px", fontWeight: 700 }}>🚨 Missing</span>
+                  )}
                 </label>
                 <input
                   type="text"
@@ -433,7 +572,12 @@ export function ProviderEditorClient({
                   onChange={(e) => setProviderSlug(e.target.value)}
                   placeholder="e.g. hdfc-life"
                   className="input-field"
-                  style={{ width: "100%", padding: "9px 12px", fontFamily: "var(--font-mono, monospace)" }}
+                  style={{
+                    width: "100%",
+                    padding: "9px 12px",
+                    fontFamily: "var(--font-mono, monospace)",
+                    ...(isSlugMissing ? redFieldStyle : {}),
+                  }}
                   disabled={!isNew}
                   required
                 />
@@ -478,8 +622,11 @@ export function ProviderEditorClient({
             </div>
 
             <div>
-              <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "5px" }}>
-                Official Verified Website URL
+              <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: "12px", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "5px" }}>
+                <span>Official Verified Website URL</span>
+                {isWebsiteMissing && (
+                  <span style={{ color: "#ef4444", fontSize: "11px", fontWeight: 700 }}>🚨 Missing</span>
+                )}
               </label>
               <input
                 type="url"
@@ -487,7 +634,11 @@ export function ProviderEditorClient({
                 onChange={(e) => setWebsite(e.target.value)}
                 placeholder="https://www.hdfclife.com"
                 className="input-field"
-                style={{ width: "100%", padding: "9px 12px" }}
+                style={{
+                  width: "100%",
+                  padding: "9px 12px",
+                  ...(isWebsiteMissing ? redFieldStyle : {}),
+                }}
               />
             </div>
           </div>
@@ -519,18 +670,52 @@ export function ProviderEditorClient({
             </div>
 
             <div>
-              <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "5px" }}>
-                Brand Overview &amp; Market Position
+              <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: "12px", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "5px" }}>
+                <span>Brand Overview &amp; Market Position</span>
+                {isDescriptionMissing && (
+                  <span style={{ color: "#ef4444", fontSize: "11px", fontWeight: 700 }}>🚨 Missing / Needs Fix</span>
+                )}
               </label>
               <textarea
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="Write an objective overview of the brand's operations, market history, and consumer service record..."
                 className="input-field"
-                style={{ width: "100%", minHeight: "110px", padding: "10px 12px", lineHeight: 1.5 }}
+                style={{
+                  width: "100%",
+                  minHeight: "110px",
+                  padding: "10px 12px",
+                  lineHeight: 1.5,
+                  ...(isDescriptionMissing ? redFieldStyle : {}),
+                }}
               />
               <small style={{ fontSize: "11px", color: "var(--text-muted)", marginTop: "4px", display: "block" }}>
                 Separate paragraphs by pressing Enter twice (a blank line).
+              </small>
+            </div>
+
+            <div>
+              <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: "12px", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "5px" }}>
+                <span>In-Depth Editorial &amp; Thematic Subtopics (H2-H3 Architecture)</span>
+                {isAboutMissing && (
+                  <span style={{ color: "#ef4444", fontSize: "11px", fontWeight: 700 }}>🚨 Missing H2/H3 Thematic Subtopics</span>
+                )}
+              </label>
+              <textarea
+                value={aboutText}
+                onChange={(e) => setAboutText(e.target.value)}
+                placeholder="Enter detailed editorial narrative, market history, or thematic subsections (e.g. History &amp; Ownership, Manufacturing &amp; Claims Network)..."
+                className="input-field"
+                style={{
+                  width: "100%",
+                  minHeight: "120px",
+                  padding: "10px 12px",
+                  lineHeight: 1.5,
+                  ...(isAboutMissing ? redFieldStyle : {}),
+                }}
+              />
+              <small style={{ fontSize: "11px", color: "var(--text-muted)", marginTop: "4px", display: "block" }}>
+                Enter multi-paragraph content. Separate paragraphs with double-newlines. Fulfills the Blueprint H2/H3 Heading Hierarchy standard.
               </small>
             </div>
           </div>
@@ -563,8 +748,11 @@ export function ProviderEditorClient({
 
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "14px" }}>
               <div>
-                <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "5px" }}>
-                  Statutory Registration Code *
+                <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: "12px", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "5px" }}>
+                  <span>Statutory Registration Code *</span>
+                  {isRegistrationMissing && (
+                    <span style={{ color: "#ef4444", fontSize: "11px", fontWeight: 700 }}>🚨 Missing</span>
+                  )}
                 </label>
                 <input
                   type="text"
@@ -572,14 +760,22 @@ export function ProviderEditorClient({
                   onChange={(e) => setRegistration(e.target.value)}
                   placeholder="e.g. IRDAI-REG-101"
                   className="input-field"
-                  style={{ width: "100%", padding: "9px 12px", fontFamily: "var(--font-mono, monospace)" }}
+                  style={{
+                    width: "100%",
+                    padding: "9px 12px",
+                    fontFamily: "var(--font-mono, monospace)",
+                    ...(isRegistrationMissing ? redFieldStyle : {}),
+                  }}
                   required
                 />
               </div>
 
               <div>
-                <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "5px" }}>
-                  Overall Authenticity Trust Score (0 – 100)
+                <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: "12px", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "5px" }}>
+                  <span>Overall Authenticity Trust Score (0 – 100)</span>
+                  {isTrustScoreMissing && (
+                    <span style={{ color: "#ef4444", fontSize: "11px", fontWeight: 700 }}>🚨 Missing</span>
+                  )}
                 </label>
                 <input
                   type="text"
@@ -587,15 +783,24 @@ export function ProviderEditorClient({
                   onChange={(e) => setTrustScore(e.target.value)}
                   placeholder="e.g. 95.0"
                   className="input-field"
-                  style={{ width: "100%", padding: "9px 12px", fontWeight: 700, color: "var(--accent-emerald)" }}
+                  style={{
+                    width: "100%",
+                    padding: "9px 12px",
+                    fontWeight: 700,
+                    color: "var(--accent-emerald)",
+                    ...(isTrustScoreMissing ? redFieldStyle : {}),
+                  }}
                 />
               </div>
             </div>
 
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "14px" }}>
               <div>
-                <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "5px" }}>
-                  Claim Settlement Ratio (CSR %)
+                <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: "12px", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "5px" }}>
+                  <span>Claim Settlement Ratio (CSR %)</span>
+                  {isClaimRatioMissing && (
+                    <span style={{ color: "#ef4444", fontSize: "11px", fontWeight: 700 }}>🚨 Missing</span>
+                  )}
                 </label>
                 <input
                   type="text"
@@ -603,7 +808,11 @@ export function ProviderEditorClient({
                   onChange={(e) => setClaimRatio(e.target.value)}
                   placeholder="e.g. 98.10%"
                   className="input-field"
-                  style={{ width: "100%", padding: "9px 12px" }}
+                  style={{
+                    width: "100%",
+                    padding: "9px 12px",
+                    ...(isClaimRatioMissing ? redFieldStyle : {}),
+                  }}
                 />
               </div>
 
@@ -644,7 +853,9 @@ export function ProviderEditorClient({
             style={{
               padding: "24px",
               background: "var(--bg-card)",
-              border: "1px solid var(--border-subtle)",
+              border: isFactsMissing ? "2px solid #ef4444" : "1px solid var(--border-subtle)",
+              outline: isFactsMissing ? "2px solid #ef4444" : undefined,
+              boxShadow: isFactsMissing ? "0 0 0 4px rgba(239, 68, 68, 0.25)" : undefined,
               borderRadius: "14px",
               display: "flex",
               flexDirection: "column",
@@ -656,9 +867,14 @@ export function ProviderEditorClient({
                 <div style={{ fontSize: "11px", fontWeight: 700, color: "var(--accent-emerald)", textTransform: "uppercase", letterSpacing: "0.5px" }}>
                   Section 4 of 5
                 </div>
-                <h3 style={{ fontSize: "18px", fontWeight: 700, color: "var(--text-primary)", margin: "4px 0 2px 0" }}>
-                  4. The Facts Table &amp; Footnotes ({facts.length})
-                </h3>
+                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                  <h3 style={{ fontSize: "18px", fontWeight: 700, color: "var(--text-primary)", margin: "4px 0 2px 0" }}>
+                    4. The Facts Table &amp; Footnotes ({facts.length})
+                  </h3>
+                  {isFactsMissing && (
+                    <span style={{ color: "#ef4444", fontSize: "11px", fontWeight: 700 }}>🚨 Missing Specs Table</span>
+                  )}
+                </div>
                 <p style={{ fontSize: "13px", color: "var(--text-muted)", margin: 0 }}>
                   Each fact displays in the &quot;The Facts&quot; section on the brand page with official footnotes.
                 </p>
@@ -815,15 +1031,31 @@ export function ProviderEditorClient({
             </div>
 
             {/* FAQS */}
-            <div style={{ paddingTop: "16px", borderTop: "1px solid var(--border-subtle)" }}>
+            <div
+              style={{
+                paddingTop: "16px",
+                borderTop: "1px solid var(--border-subtle)",
+                borderRadius: "10px",
+                padding: isFaqsMissing ? "14px" : undefined,
+                border: isFaqsMissing ? "2px solid #ef4444" : undefined,
+                outline: isFaqsMissing ? "2px solid #ef4444" : undefined,
+                boxShadow: isFaqsMissing ? "0 0 0 4px rgba(239, 68, 68, 0.25)" : undefined,
+                backgroundColor: isFaqsMissing ? "rgba(239, 68, 68, 0.04)" : undefined,
+              }}
+            >
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", borderBottom: "1px solid var(--border-subtle)", paddingBottom: "12px", marginBottom: "12px" }}>
                 <div>
                   <div style={{ fontSize: "11px", fontWeight: 700, color: "var(--accent-emerald)", textTransform: "uppercase", letterSpacing: "0.5px" }}>
                     Section 5B
                   </div>
-                  <h3 style={{ fontSize: "18px", fontWeight: 700, color: "var(--text-primary)", margin: "4px 0 2px 0" }}>
-                    Brand FAQs &amp; Schema ({faqs.length})
-                  </h3>
+                  <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                    <h3 style={{ fontSize: "18px", fontWeight: 700, color: "var(--text-primary)", margin: "4px 0 2px 0" }}>
+                      Brand FAQs &amp; Schema ({faqs.length})
+                    </h3>
+                    {isFaqsMissing && (
+                      <span style={{ color: "#ef4444", fontSize: "11px", fontWeight: 700 }}>🚨 Missing FAQPage Schema</span>
+                    )}
+                  </div>
                   <p style={{ fontSize: "13px", color: "var(--text-muted)", margin: 0 }}>
                     Populates the FAQ accordions and automatically generates Google FAQPage JSON-LD schema.
                   </p>

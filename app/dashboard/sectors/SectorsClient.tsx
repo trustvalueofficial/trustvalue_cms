@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Search, ArrowRight, Plus, FolderTree, Building2, Package, ExternalLink } from "lucide-react";
+import { Search, ArrowRight, Plus, FolderTree, Building2, Package, ExternalLink, Trash2 } from "lucide-react";
 import { SectorConfig } from "../../../lib/types";
 
 interface EnrichedSector extends SectorConfig {
@@ -12,41 +12,55 @@ interface EnrichedSector extends SectorConfig {
 }
 
 export function SectorsClient({ initialSectors }: { initialSectors: EnrichedSector[] }) {
+  const [sectors, setSectors] = useState<EnrichedSector[]>(initialSectors);
   const [query, setQuery] = useState("");
+  const [deletingSlug, setDeletingSlug] = useState<string | null>(null);
 
-  const filtered = initialSectors.filter(
+  const filtered = sectors.filter(
     (s) =>
       s.name.toLowerCase().includes(query.toLowerCase()) ||
       s.slug.toLowerCase().includes(query.toLowerCase()) ||
       (s.description || "").toLowerCase().includes(query.toLowerCase())
   );
 
+  const handleDelete = async (slug: string, name: string) => {
+    const confirmed = window.confirm(
+      `⚠️ Permanently delete sector "${name}" (${slug})?\n\nThis will also remove its offerings file. This action cannot be undone.`
+    );
+    if (!confirmed) return;
+
+    setDeletingSlug(slug);
+    try {
+      const res = await fetch(`/api/v1/sectors/${slug}?force=true`, { method: "DELETE" });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setSectors((prev) => prev.filter((s) => s.slug !== slug));
+      } else {
+        alert(`Failed to delete: ${data.error || "Unknown error"}`);
+      }
+    } catch (err: any) {
+      alert(`Error: ${err.message}`);
+    } finally {
+      setDeletingSlug(null);
+    }
+  };
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
-      {/* Page Title */}
-      <div>
-        <h2 style={{ fontSize: "22px", fontWeight: 700, letterSpacing: "-0.4px" }}>
-          Sector Taxonomies &amp; Audit Schemas
-        </h2>
-        <p style={{ color: "var(--text-muted)", fontSize: "13px", marginTop: "4px" }}>
-          The 18 root regulated industry hubs. Directly maps to Categories, Registered Brands, and Verified Plans.
-        </p>
-      </div>
-
       {/* Search & Actions Bar (Sticky Pinned) */}
       <div
         className="sticky-filter-bar"
         style={{
           display: "flex",
           alignItems: "center",
-          justifyContent: "space-between",
-          padding: "14px 18px",
-          flexWrap: "wrap",
-          gap: "14px",
+          justifyContent: "center",
+          padding: "16px 20px",
+          gap: "12px",
+          width: "100%",
         }}
       >
-        <div style={{ position: "relative", flex: 1, maxWidth: "380px" }}>
-          <Search size={16} style={{ position: "absolute", left: "12px", top: "12px", color: "var(--text-muted)" }} />
+        <div style={{ position: "relative", width: "100%", maxWidth: "440px" }}>
+          <Search size={16} style={{ position: "absolute", left: "12px", top: "50%", transform: "translateY(-50%)", color: "var(--text-muted)" }} />
           <input
             type="text"
             placeholder="Search sectors by name, slug, or description..."
@@ -154,14 +168,36 @@ export function SectorsClient({ initialSectors }: { initialSectors: EnrichedSect
                 </div>
               </div>
 
-              <div style={{ marginTop: "18px", paddingTop: "14px", borderTop: "1px solid var(--border-subtle)" }}>
+              <div style={{ marginTop: "18px", paddingTop: "14px", borderTop: "1px solid var(--border-subtle)", display: "flex", gap: "8px" }}>
                 <Link
                   href={`/dashboard/sectors/${sector.slug}`}
                   className="btn btn-secondary"
-                  style={{ width: "100%", justifyContent: "center" }}
+                  style={{ flex: 1, justifyContent: "center" }}
                 >
                   Configure Sector &amp; Rules <ArrowRight size={14} />
                 </Link>
+                <button
+                  onClick={() => handleDelete(sector.slug, sector.name)}
+                  disabled={deletingSlug === sector.slug}
+                  style={{
+                    padding: "8px 12px",
+                    borderRadius: "8px",
+                    background: "rgba(239, 68, 68, 0.1)",
+                    border: "1px solid rgba(239, 68, 68, 0.3)",
+                    color: "#f87171",
+                    cursor: deletingSlug === sector.slug ? "wait" : "pointer",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "4px",
+                    fontSize: "12px",
+                    fontWeight: 600,
+                    opacity: deletingSlug === sector.slug ? 0.5 : 1,
+                    transition: "all 0.15s ease",
+                  }}
+                  title={`Delete sector "${sector.name}"`}
+                >
+                  <Trash2 size={13} />
+                </button>
               </div>
             </div>
           );

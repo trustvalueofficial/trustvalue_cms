@@ -1,3 +1,4 @@
+import { listBlogCategories } from "../../../../lib/storage";
 import { CategoriesClient } from "./CategoriesClient";
 
 export const metadata = {
@@ -5,5 +6,6 @@ export const metadata = {
 };
 
 export default function CategoriesPage() {
-  return <CategoriesClient />;
+  const categories = listBlogCategories();
+  return <CategoriesClient initialCategories={categories} />;
 }

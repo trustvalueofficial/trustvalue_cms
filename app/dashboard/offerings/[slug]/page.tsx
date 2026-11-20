@@ -3,7 +3,7 @@ import { OfferingEditorClient } from "./OfferingEditorClient";
 
 type Props = {
   params: Promise<{ slug: string }>;
-  searchParams?: Promise<{ sector?: string }>;
+  searchParams?: Promise<{ sector?: string; highlightMissing?: string; missing?: string }>;
 };
 
 export const metadata = {
@@ -14,6 +14,8 @@ export default async function OfferingEditorPage({ params, searchParams }: Props
   const { slug } = await params;
   const sp = searchParams ? await searchParams : {};
   const sector = sp.sector;
+  const highlightMissing = sp.highlightMissing === "true";
+  const missingKeys = sp.missing ? sp.missing.split(",") : [];
 
   const initialOffering = slug === "new" ? null : getOfferingBySlug(slug, sector);
   const sectors = listSectors();
@@ -26,6 +28,8 @@ export default async function OfferingEditorPage({ params, searchParams }: Props
       defaultSector={sector || initialOffering?.sector || "insurance"}
       availableSectors={sectors}
       availableProviders={providers}
+      highlightMissing={highlightMissing}
+      missingKeys={missingKeys}
     />
   );
 }

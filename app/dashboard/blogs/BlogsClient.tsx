@@ -21,6 +21,8 @@ import {
   Globe,
   Zap,
   RotateCcw,
+  Layers,
+  FileText,
 } from "lucide-react";
 import { BlogPost, ContentStatus } from "../../../lib/types";
 import { analyzeSEO } from "../../../lib/seo-engine";
@@ -221,32 +223,149 @@ export function BlogsClient({ initialBlogs }: Props) {
         }}
       >
         {/* Status Filter Tabs Row */}
-        <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+        <div className="status-tabs" style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", marginBottom: 0 }}>
+          {/* Tab: All */}
           <button
             className={`tab-btn ${statusTab === "all" ? "active" : ""}`}
             onClick={() => { setStatusTab("all"); setPage(1); }}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "6px",
+              padding: "6px 14px",
+              borderRadius: "8px",
+              fontSize: "13px",
+              fontWeight: 600,
+              cursor: "pointer",
+              transition: "all 0.15s ease",
+              background: statusTab === "all" ? "linear-gradient(135deg, #2563eb, #1d4ed8)" : "rgba(255, 255, 255, 0.04)",
+              color: statusTab === "all" ? "#ffffff" : "var(--text-secondary)",
+              border: statusTab === "all" ? "1px solid #3b82f6" : "1px solid var(--border-subtle)",
+              boxShadow: statusTab === "all" ? "0 2px 10px rgba(37, 99, 235, 0.35)" : "none",
+            }}
           >
-            All ({counts.all})
+            <Layers size={13} />
+            <span>All</span>
+            <span
+              style={{
+                fontSize: "11px",
+                fontWeight: 700,
+                padding: "1px 7px",
+                borderRadius: "10px",
+                background: statusTab === "all" ? "rgba(255, 255, 255, 0.22)" : "rgba(255, 255, 255, 0.08)",
+                color: statusTab === "all" ? "#ffffff" : "var(--text-muted)",
+              }}
+            >
+              {counts.all}
+            </span>
           </button>
+
+          {/* Tab: Published */}
           <button
             className={`tab-btn ${statusTab === "published" ? "active" : ""}`}
             onClick={() => { setStatusTab("published"); setPage(1); }}
-            style={statusTab !== "published" ? { color: "#34d399" } : undefined}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "6px",
+              padding: "6px 14px",
+              borderRadius: "8px",
+              fontSize: "13px",
+              fontWeight: 600,
+              cursor: "pointer",
+              transition: "all 0.15s ease",
+              background: statusTab === "published" ? "linear-gradient(135deg, #059669, #047857)" : "rgba(16, 185, 129, 0.08)",
+              color: statusTab === "published" ? "#ffffff" : "#34d399",
+              border: statusTab === "published" ? "1px solid #10b981" : "1px solid rgba(16, 185, 129, 0.25)",
+              boxShadow: statusTab === "published" ? "0 2px 10px rgba(16, 185, 129, 0.35)" : "none",
+            }}
           >
-            Published ({counts.published})
+            <CheckCircle2 size={13} />
+            <span>Published</span>
+            <span
+              style={{
+                fontSize: "11px",
+                fontWeight: 700,
+                padding: "1px 7px",
+                borderRadius: "10px",
+                background: statusTab === "published" ? "rgba(255, 255, 255, 0.22)" : "rgba(16, 185, 129, 0.18)",
+                color: statusTab === "published" ? "#ffffff" : "#34d399",
+              }}
+            >
+              {counts.published}
+            </span>
           </button>
+
+          {/* Tab: Scheduled */}
           <button
             className={`tab-btn ${statusTab === "scheduled" ? "active active-scheduled" : ""}`}
             onClick={() => { setStatusTab("scheduled"); setPage(1); }}
-            style={statusTab !== "scheduled" ? { color: "#c084fc" } : undefined}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "6px",
+              padding: "6px 14px",
+              borderRadius: "8px",
+              fontSize: "13px",
+              fontWeight: 600,
+              cursor: "pointer",
+              transition: "all 0.15s ease",
+              background: statusTab === "scheduled" ? "linear-gradient(135deg, #7c3aed, #6d28d9)" : "rgba(168, 85, 247, 0.08)",
+              color: statusTab === "scheduled" ? "#ffffff" : "#c084fc",
+              border: statusTab === "scheduled" ? "1px solid #a855f7" : "1px solid rgba(168, 85, 247, 0.25)",
+              boxShadow: statusTab === "scheduled" ? "0 2px 10px rgba(168, 85, 247, 0.35)" : "none",
+            }}
           >
-            <Clock size={13} /> Scheduled ({counts.scheduled})
+            <Clock size={13} />
+            <span>Scheduled</span>
+            <span
+              style={{
+                fontSize: "11px",
+                fontWeight: 700,
+                padding: "1px 7px",
+                borderRadius: "10px",
+                background: statusTab === "scheduled" ? "rgba(255, 255, 255, 0.22)" : "rgba(168, 85, 247, 0.18)",
+                color: statusTab === "scheduled" ? "#ffffff" : "#c084fc",
+              }}
+            >
+              {counts.scheduled}
+            </span>
           </button>
+
+          {/* Tab: Drafts */}
           <button
             className={`tab-btn ${statusTab === "draft" ? "active" : ""}`}
             onClick={() => { setStatusTab("draft"); setPage(1); }}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "6px",
+              padding: "6px 14px",
+              borderRadius: "8px",
+              fontSize: "13px",
+              fontWeight: 600,
+              cursor: "pointer",
+              transition: "all 0.15s ease",
+              background: statusTab === "draft" ? "linear-gradient(135deg, #d97706, #b45309)" : "rgba(245, 158, 11, 0.08)",
+              color: statusTab === "draft" ? "#ffffff" : "#fbbf24",
+              border: statusTab === "draft" ? "1px solid #f59e0b" : "1px solid rgba(245, 158, 11, 0.25)",
+              boxShadow: statusTab === "draft" ? "0 2px 10px rgba(245, 158, 11, 0.35)" : "none",
+            }}
           >
-            Drafts ({counts.drafts})
+            <FileText size={13} />
+            <span>Drafts</span>
+            <span
+              style={{
+                fontSize: "11px",
+                fontWeight: 700,
+                padding: "1px 7px",
+                borderRadius: "10px",
+                background: statusTab === "draft" ? "rgba(255, 255, 255, 0.22)" : "rgba(245, 158, 11, 0.18)",
+                color: statusTab === "draft" ? "#ffffff" : "#fbbf24",
+              }}
+            >
+              {counts.drafts}
+            </span>
           </button>
 
           {dueCount > 0 && (
@@ -258,6 +377,11 @@ export function BlogsClient({ initialBlogs }: Props) {
                 color: "#fff",
                 marginLeft: "auto",
                 fontWeight: 600,
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+                padding: "6px 14px",
+                borderRadius: "8px",
               }}
             >
               <Zap size={13} /> Publish {dueCount} Due Now &amp; Sync GSC
@@ -437,7 +561,7 @@ export function BlogsClient({ initialBlogs }: Props) {
                           fontFamily: "monospace",
                         }}
                       >
-                        /articles/{blog.slug}
+                        /blog/{blog.sector || "general"}/{blog.slug}
                       </div>
                     </td>
 
@@ -592,7 +716,7 @@ export function BlogsClient({ initialBlogs }: Props) {
 
                         {blog.status === "published" && (
                           <a
-                            href={`${FRONTEND_URL}/blog/${blog.slug}`}
+                            href={`${FRONTEND_URL}/blog/${blog.sector || "general"}/${blog.slug}`}
                             target="_blank"
                             rel="noreferrer"
                             className="btn btn-xs btn-secondary"

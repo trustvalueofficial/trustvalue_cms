@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useMemo } from "react";
-import { CheckCircle2, XCircle, Trash2, ExternalLink, MessageSquare } from "lucide-react";
+import { CheckCircle2, XCircle, Trash2, ExternalLink, MessageSquare, Clock, Layers } from "lucide-react";
 import { Comment } from "../../../../lib/types";
 
 const DEMO_COMMENTS: Comment[] = [
@@ -105,25 +105,110 @@ export function CommentsClient() {
       </div>
 
       {/* Tab Navigation (Sticky Pinned) */}
-      <div className="status-tabs sticky-filter-bar" style={{ padding: "10px 16px" }}>
+      <div className="status-tabs sticky-filter-bar" style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", padding: "12px 18px" }}>
         <button
           className={`tab-btn ${tab === "pending" ? "active" : ""}`}
           onClick={() => setTab("pending")}
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "6px",
+            padding: "6px 14px",
+            borderRadius: "8px",
+            fontSize: "13px",
+            fontWeight: 600,
+            cursor: "pointer",
+            transition: "all 0.15s ease",
+            background: tab === "pending" ? "linear-gradient(135deg, #d97706, #b45309)" : "rgba(245, 158, 11, 0.08)",
+            color: tab === "pending" ? "#ffffff" : "#fbbf24",
+            border: tab === "pending" ? "1px solid #f59e0b" : "1px solid rgba(245, 158, 11, 0.25)",
+            boxShadow: tab === "pending" ? "0 2px 10px rgba(245, 158, 11, 0.35)" : "none",
+          }}
         >
-          Pending Moderation ({counts.pending})
+          <Clock size={13} />
+          <span>Pending Moderation</span>
+          <span
+            style={{
+              fontSize: "11px",
+              fontWeight: 700,
+              padding: "1px 7px",
+              borderRadius: "10px",
+              background: tab === "pending" ? "rgba(255, 255, 255, 0.22)" : "rgba(245, 158, 11, 0.18)",
+              color: tab === "pending" ? "#ffffff" : "#fbbf24",
+            }}
+          >
+            {counts.pending}
+          </span>
         </button>
+
         <button
           className={`tab-btn ${tab === "approved" ? "active" : ""}`}
           onClick={() => setTab("approved")}
-          style={tab !== "approved" ? { color: "#34d399" } : undefined}
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "6px",
+            padding: "6px 14px",
+            borderRadius: "8px",
+            fontSize: "13px",
+            fontWeight: 600,
+            cursor: "pointer",
+            transition: "all 0.15s ease",
+            background: tab === "approved" ? "linear-gradient(135deg, #059669, #047857)" : "rgba(16, 185, 129, 0.08)",
+            color: tab === "approved" ? "#ffffff" : "#34d399",
+            border: tab === "approved" ? "1px solid #10b981" : "1px solid rgba(16, 185, 129, 0.25)",
+            boxShadow: tab === "approved" ? "0 2px 10px rgba(16, 185, 129, 0.35)" : "none",
+          }}
         >
-          Approved ({counts.approved})
+          <CheckCircle2 size={13} />
+          <span>Approved</span>
+          <span
+            style={{
+              fontSize: "11px",
+              fontWeight: 700,
+              padding: "1px 7px",
+              borderRadius: "10px",
+              background: tab === "approved" ? "rgba(255, 255, 255, 0.22)" : "rgba(16, 185, 129, 0.18)",
+              color: tab === "approved" ? "#ffffff" : "#34d399",
+            }}
+          >
+            {counts.approved}
+          </span>
         </button>
+
         <button
           className={`tab-btn ${tab === "all" ? "active" : ""}`}
           onClick={() => setTab("all")}
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "6px",
+            padding: "6px 14px",
+            borderRadius: "8px",
+            fontSize: "13px",
+            fontWeight: 600,
+            cursor: "pointer",
+            transition: "all 0.15s ease",
+            background: tab === "all" ? "linear-gradient(135deg, #2563eb, #1d4ed8)" : "rgba(255, 255, 255, 0.04)",
+            color: tab === "all" ? "#ffffff" : "var(--text-secondary)",
+            border: tab === "all" ? "1px solid #3b82f6" : "1px solid var(--border-subtle)",
+            boxShadow: tab === "all" ? "0 2px 10px rgba(37, 99, 235, 0.35)" : "none",
+          }}
         >
-          All Comments ({counts.all})
+          <Layers size={13} />
+          <span>All Comments</span>
+          <span
+            style={{
+              fontSize: "11px",
+              fontWeight: 700,
+              padding: "1px 7px",
+              borderRadius: "10px",
+              background: tab === "all" ? "rgba(255, 255, 255, 0.22)" : "rgba(255, 255, 255, 0.08)",
+              color: tab === "all" ? "#ffffff" : "var(--text-muted)",
+            }}
+          >
+            {counts.all}
+          </span>
         </button>
       </div>
 

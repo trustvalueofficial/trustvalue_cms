@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { SectorConfig, BlogPost, AuditEvent, Provider, Offering, ResolvedCategory, GlobalSeoConfig } from "./types";
+import { SectorConfig, BlogPost, AuditEvent, Provider, Offering, ResolvedCategory, GlobalSeoConfig, HomePageContent, BlogCategory } from "./types";
 
 interface ContentDirs {
   primary: string;
@@ -78,6 +78,7 @@ const DIRS = findContentDirs();
 const CONTENT_DIR = DIRS.primary;
 const SECTORS_DIR = path.join(CONTENT_DIR, "sectors");
 const BLOGS_FILE = path.join(CONTENT_DIR, "blogs", "articles.json");
+const BLOGS_CATEGORIES_FILE = path.join(CONTENT_DIR, "blogs", "categories.json");
 const BLOGS_POSTS_DIR = path.join(CONTENT_DIR, "blogs", "posts");
 const BLOGS_MANIFEST_FILE = path.join(CONTENT_DIR, "blogs", "manifest.json");
 const AUDIT_FILE = path.join(CONTENT_DIR, "audit-log.json");
@@ -149,6 +150,133 @@ export function saveSector(sector: SectorConfig, editorName = "Admin"): boolean 
   return true;
 }
 
+export function deleteSector(slug: string, editorName = "Admin"): boolean {
+  const filePath = path.join(SECTORS_DIR, `${slug}.json`);
+  if (!fs.existsSync(filePath)) return false;
+
+  try {
+    fs.unlinkSync(filePath);
+  } catch {
+    return false;
+  }
+
+  // Also remove from mirrors
+  for (const mirror of DIRS.mirrors) {
+    const mirrorPath = path.join(mirror, "sectors", `${slug}.json`);
+    if (fs.existsSync(mirrorPath)) {
+      try { fs.unlinkSync(mirrorPath); } catch {}
+    }
+  }
+
+  // Remove related offerings file if it exists
+  const offeringsFile = path.join(OFFERINGS_DIR, `${slug}.json`);
+  if (fs.existsSync(offeringsFile)) {
+    try { fs.unlinkSync(offeringsFile); } catch {}
+  }
+
+  recordAudit({
+    id: `aud_${Date.now()}`,
+    timestamp: new Date().toISOString(),
+    userId: "active_user",
+    userName: editorName,
+    role: "admin",
+    action: "delete",
+    entityType: "sector",
+    entityId: slug,
+    details: `Deleted sector ${slug} and its associated data`,
+  });
+
+  return true;
+}
+
+export function deleteCategoryFromSector(
+  sectorSlug: string,
+  categorySlug: string,
+  editorName = "Admin"
+): boolean {
+  const sector = getSectorBySlug(sectorSlug);
+  if (!sector || !sector.categories) return false;
+
+  let found = false;
+  const removeFromTree = (nodes: any[]): any[] => {
+    return nodes.filter((n) => {
+      if (n.slug === categorySlug) {
+        found = true;
+        return false;
+      }
+      if (n.children && Array.isArray(n.children)) {
+        n.children = removeFromTree(n.children);
+      }
+      return true;
+    });
+  };
+
+  sector.categories = removeFromTree(sector.categories);
+
+  if (!found) return false;
+
+  saveSector(sector, editorName);
+
+  recordAudit({
+    id: `aud_${Date.now()}`,
+    timestamp: new Date().toISOString(),
+    userId: "active_user",
+    userName: editorName,
+    role: "admin",
+    action: "delete",
+    entityType: "category",
+    entityId: `${sectorSlug}/${categorySlug}`,
+    details: `Deleted category "${categorySlug}" from sector ${sectorSlug}`,
+  });
+
+  return true;
+}
+
+export function updateCategoryInSector(
+  sectorSlug: string,
+  categorySlug: string,
+  updates: { name?: string; intro?: string },
+  editorName = "Admin"
+): boolean {
+  const sector = getSectorBySlug(sectorSlug);
+  if (!sector || !sector.categories) return false;
+
+  let found = false;
+  const updateInTree = (nodes: any[]): void => {
+    for (const n of nodes) {
+      if (n.slug === categorySlug) {
+        if (updates.name) n.name = updates.name;
+        if (updates.intro !== undefined) n.intro = updates.intro;
+        found = true;
+        return;
+      }
+      if (n.children && Array.isArray(n.children)) {
+        updateInTree(n.children);
+        if (found) return;
+      }
+    }
+  };
+
+  updateInTree(sector.categories);
+  if (!found) return false;
+
+  saveSector(sector, editorName);
+
+  recordAudit({
+    id: `aud_${Date.now()}`,
+    timestamp: new Date().toISOString(),
+    userId: "active_user",
+    userName: editorName,
+    role: "admin",
+    action: "update",
+    entityType: "category",
+    entityId: `${sectorSlug}/${categorySlug}`,
+    details: `Updated category "${categorySlug}" in sector ${sectorSlug}`,
+  });
+
+  return true;
+}
+
 /* ----------------------------- BLOGS (High-Scale Architecture) ----------------------------- */
 
 export function listBlogs(): BlogPost[] {
@@ -208,6 +336,111 @@ export function getBlogBySlug(slug: string): BlogPost | null {
   // 4. Fallback to list search
   const blogs = listBlogs();
   return blogs.find((b) => b.slug === slug) || null;
+}
+
+export function listBlogCategories(): BlogCategory[] {
+  // 1. Load sectors to ensure every live sector is represented as a blog category
+  const sectors = listSectors();
+  const blogs = listBlogs();
+
+  // 2. Load custom category overrides from categories.json
+  let savedCategories: BlogCategory[] = [];
+  if (fs.existsSync(BLOGS_CATEGORIES_FILE)) {
+    try {
+      savedCategories = JSON.parse(fs.readFileSync(BLOGS_CATEGORIES_FILE, "utf8"));
+    } catch {}
+  }
+
+  const categoryMap = new Map<string, BlogCategory>();
+  for (const c of savedCategories) {
+    categoryMap.set(c.slug, c);
+  }
+
+  // 3. Merge: for every sector, ensure category exists
+  const result: BlogCategory[] = [];
+  for (const s of sectors) {
+    const existing = categoryMap.get(s.slug);
+    const count = blogs.filter(
+      (b) => b.sector?.toLowerCase() === s.slug.toLowerCase() || b.categorySlug?.toLowerCase() === s.slug.toLowerCase()
+    ).length;
+
+    if (existing) {
+      result.push({
+        ...existing,
+        sectorSlug: s.slug,
+        articleCount: count,
+      });
+      categoryMap.delete(s.slug);
+    } else {
+      result.push({
+        id: s.slug,
+        slug: s.slug,
+        sectorSlug: s.slug,
+        name: s.name,
+        description: s.description || `Independent regulatory audit and research guides for the ${s.name} sector.`,
+        heroTitle: `${s.name} Research & Regulatory Audits`,
+        badge: "Regulatory Silo",
+        seoTitle: `${s.name} Research & Consumer Guides | TrustValue`,
+        seoDescription: `In-depth consumer research, statutory circulars, and regulatory audits across the ${s.name} sector.`,
+        articleCount: count,
+      });
+    }
+  }
+
+  // Also include any custom editorial categories not directly named after a sector
+  for (const extra of categoryMap.values()) {
+    const count = blogs.filter(
+      (b) => b.categorySlug?.toLowerCase() === extra.slug.toLowerCase() || b.sector?.toLowerCase() === extra.slug.toLowerCase()
+    ).length;
+    result.push({
+      ...extra,
+      articleCount: count,
+    });
+  }
+
+  return result;
+}
+
+export function getBlogCategory(slug: string): BlogCategory | null {
+  const categories = listBlogCategories();
+  return categories.find((c) => c.slug === slug) || null;
+}
+
+export function saveBlogCategory(cat: BlogCategory, editorName = "Editor"): boolean {
+  const categories = listBlogCategories();
+  const existingIdx = categories.findIndex((c) => c.slug === cat.slug || c.id === cat.id);
+
+  const updatedCat: BlogCategory = {
+    ...cat,
+    id: cat.id || cat.slug,
+    updatedAt: new Date().toISOString(),
+  };
+
+  let toSave: BlogCategory[];
+  if (existingIdx >= 0) {
+    toSave = categories.map((c, i) => (i === existingIdx ? updatedCat : c));
+  } else {
+    toSave = [...categories, updatedCat];
+  }
+
+  writeJsonAtomic(BLOGS_CATEGORIES_FILE, toSave);
+  for (const mirror of DIRS.mirrors) {
+    writeJsonAtomic(path.join(mirror, "blogs", "categories.json"), toSave);
+  }
+
+  recordAudit({
+    id: `aud_${Date.now()}`,
+    timestamp: new Date().toISOString(),
+    userId: "active_user",
+    userName: editorName,
+    role: "admin",
+    action: existingIdx >= 0 ? "update" : "create",
+    entityType: "category",
+    entityId: cat.slug,
+    details: `${existingIdx >= 0 ? "Updated" : "Created"} blog category "${cat.name}" (${cat.slug})`,
+  });
+
+  return true;
 }
 
 export function saveBlog(post: BlogPost, editorName = "Editor"): boolean {
@@ -1023,5 +1256,112 @@ export function saveSeoConfig(patch: Partial<GlobalSeoConfig>, editorName = "Adm
   }
 
   return updated;
+}
+
+/* ----------------------------- STATIC CONTENT (HOME PAGE & PAGES) ----------------------------- */
+
+export const DEFAULT_HOME_PAGE: HomePageContent = {
+  hero: {
+    descriptor: "The Global Trust Index",
+    titlePrimary: "Know before you",
+    titleAccent: "trust.",
+    lead: "TrustValue is where people rate and review brands, in public. Real experiences become a Trust Index for every brand and product. See what people actually lived through before you choose, whether it is a policy, a loan, a phone plan, a car or a hospital.",
+    searchPlaceholder: "Search a brand, product or category",
+    tryChips: [
+      "Insurance",
+      "Banking & loans",
+      "Telecom",
+      "Automobiles",
+      "All 18 sectors",
+    ],
+    promises: [
+      "No paid influence",
+      "No rating ownership by businesses",
+      "No rewritten history",
+    ],
+  },
+  ticker: {
+    stateLabel: "Every-Sector Index",
+    highlightNote: "Insurance opens first, then banking, telecom and automobiles · 183 brands listed",
+  },
+  statusCard: {
+    tagLabel: "Trust Index, pre-live",
+    title: "Goes live at 1,000 reviews.",
+    description: "An index has to earn its first number. Ours opens at a base of 1,000 the day the thousandth experience is locked.",
+    targetReviews: 1000,
+    lockedReviews: 0,
+    counts: {
+      articlesPublished: 0,
+      brandsListed: 183,
+      productsListed: 84,
+      sectorsMapped: 18,
+    },
+  },
+  simulator: {
+    title: "One gesture. One truth. Then move on.",
+    lead: "Rating here takes about seven seconds. Drag once, fine-tune if you care to, lock it. Try it now. This is a demo and nothing is submitted.",
+    tag: "Demo. Nothing is submitted.",
+    question: "How did it feel?",
+    hint: "Don't overthink it. Your first instinct is the signal.",
+  },
+  seo: {
+    title: "TrustValue | The Global Consumer Regulatory & Trust Index",
+    description: "Independent regulatory audit, consumer trust scores, and statutory telemetries across India's core sectors.",
+    focusKeyword: "Global Trust Index",
+  },
+};
+
+export function getHomePageContent(): HomePageContent {
+  const { primary, mirrors } = findContentDirs();
+  const primaryFile = path.join(primary, "static", "home.json");
+  if (fs.existsSync(primaryFile)) {
+    try {
+      const data = JSON.parse(fs.readFileSync(primaryFile, "utf8"));
+      return { ...DEFAULT_HOME_PAGE, ...data };
+    } catch {}
+  }
+
+  for (const m of mirrors) {
+    const f = path.join(m, "static", "home.json");
+    if (fs.existsSync(f)) {
+      try {
+        const data = JSON.parse(fs.readFileSync(f, "utf8"));
+        return { ...DEFAULT_HOME_PAGE, ...data };
+      } catch {}
+    }
+  }
+
+  return DEFAULT_HOME_PAGE;
+}
+
+export function saveHomePageContent(data: HomePageContent, editorName = "Admin"): boolean {
+  const now = new Date().toISOString();
+  const updated: HomePageContent = {
+    ...data,
+    updatedAt: now,
+    lastEditedBy: editorName,
+  };
+
+  const { primary, mirrors } = findContentDirs();
+  const allDirs = [primary, ...mirrors];
+
+  for (const d of allDirs) {
+    const dir = path.join(d, "static");
+    writeJsonAtomic(path.join(dir, "home.json"), updated);
+  }
+
+  recordAudit({
+    id: `aud_${Date.now()}`,
+    timestamp: now,
+    userId: "active_user",
+    userName: editorName,
+    role: "admin",
+    action: "update",
+    entityType: "system",
+    entityId: "static_home",
+    details: `Updated Home Page static content and trust metrics`,
+  });
+
+  return true;
 }
 

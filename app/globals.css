@@ -252,27 +252,41 @@ a {
   flex-wrap: wrap;
   align-items: center;
 }
+.tab-btn,
 .status-tabs .tab-btn {
-  padding: 7px 16px;
-  border-radius: 6px;
+  padding: 6px 14px;
+  border-radius: 8px;
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 600;
   cursor: pointer;
   transition: all 0.15s ease;
-  border: 1px solid var(--border-strong);
-  background: var(--bg-hover);
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.04);
   color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  outline: none;
 }
+.tab-btn:hover,
+.status-tabs .tab-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+.tab-btn.active,
 .status-tabs .tab-btn.active {
   background: linear-gradient(135deg, #2563eb, #1d4ed8);
   color: #fff;
-  border-color: transparent;
-  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.25);
+  border-color: #3b82f6;
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.35);
 }
+.tab-btn.active-scheduled,
 .status-tabs .tab-btn.active-scheduled {
-  background: #7e22ce;
+  background: linear-gradient(135deg, #7c3aed, #6d28d9);
   color: #fff;
-  border-color: #7e22ce;
+  border-color: #a855f7;
+  box-shadow: 0 2px 8px rgba(168, 85, 247, 0.35);
 }
 
 /* Bulk Action Toolbar */

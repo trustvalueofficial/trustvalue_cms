@@ -3,10 +3,16 @@ import { getSectorBySlug } from "../../../../lib/storage";
 import { SectorConfig } from "../../../../lib/types";
 import { SectorEditorClient } from "./SectorEditorClient";
 
-type Props = { params: Promise<{ slug: string }> };
+type Props = {
+  params: Promise<{ slug: string }>;
+  searchParams?: Promise<{ highlightMissing?: string; missing?: string }>;
+};
 
-export default async function SectorEditorPage({ params }: Props) {
+export default async function SectorEditorPage({ params, searchParams }: Props) {
   const { slug } = await params;
+  const sp = searchParams ? await searchParams : {};
+  const highlightMissing = sp.highlightMissing === "true";
+  const missingKeys = sp.missing ? sp.missing.split(",") : [];
 
   if (slug === "new") {
     const blankSector: SectorConfig = {
@@ -38,11 +44,25 @@ export default async function SectorEditorPage({ params }: Props) {
         schemaType: "WebPage",
       },
     };
-    return <SectorEditorClient initialSector={blankSector} isNew={true} />;
+    return (
+      <SectorEditorClient
+        initialSector={blankSector}
+        isNew={true}
+        highlightMissing={highlightMissing}
+        missingKeys={missingKeys}
+      />
+    );
   }
 
   const sector = getSectorBySlug(slug);
   if (!sector) notFound();
 
-  return <SectorEditorClient initialSector={sector} isNew={false} />;
+  return (
+    <SectorEditorClient
+      initialSector={sector}
+      isNew={false}
+      highlightMissing={highlightMissing}
+      missingKeys={missingKeys}
+    />
+  );
 }

@@ -33,6 +33,8 @@ interface Props {
   defaultSector: string;
   availableSectors: SectorConfig[];
   availableProviders: Provider[];
+  highlightMissing?: boolean;
+  missingKeys?: string[];
 }
 
 export function OfferingEditorClient({
@@ -41,9 +43,33 @@ export function OfferingEditorClient({
   defaultSector,
   availableSectors,
   availableProviders,
+  highlightMissing = false,
+  missingKeys = [],
 }: Props) {
   const router = useRouter();
   const isNew = slug === "new";
+
+  const [dismissNotice, setDismissNotice] = useState(false);
+  const [isHighlightActive, setIsHighlightActive] = useState(() => {
+    if (highlightMissing) return true;
+    if (typeof window !== "undefined") {
+      return new URLSearchParams(window.location.search).get("highlightMissing") === "true";
+    }
+    return false;
+  });
+
+  const activeMissingKeys = useMemo(() => {
+    const set = new Set<string>(missingKeys);
+    if (typeof window !== "undefined") {
+      const spMissing = new URLSearchParams(window.location.search).get("missing");
+      if (spMissing) {
+        spMissing.split(",").forEach((k) => set.add(k.trim()));
+      }
+    }
+    return set;
+  }, [missingKeys]);
+
+  const shouldHighlight = Boolean(isHighlightActive && !dismissNotice);
 
   // Core Identity State
   const [name, setName] = useState(initialOffering?.name || "");
@@ -117,6 +143,44 @@ export function OfferingEditorClient({
   const [isSaving, setIsSaving] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [notice, setNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
+  // Dynamic missing flags for SEO Blueprint highlighting
+  const isNameMissing = shouldHighlight && (!name.trim() || activeMissingKeys.has("h1_single") || activeMissingKeys.has("primary_intent"));
+  const isSlugMissing = shouldHighlight && (!offeringSlug.trim() || activeMissingKeys.has("canonical"));
+  const isSummaryMissing = shouldHighlight && (!summary.trim() || summary.length < 50 || activeMissingKeys.has("meta_desc") || activeMissingKeys.has("meta_desc_short") || activeMissingKeys.has("direct_answer"));
+  const isAboutMissing = shouldHighlight && (!aboutText.trim() || activeMissingKeys.has("h2_subtopics"));
+  const isProsConsMissing = shouldHighlight && ((pros.length === 0 && cons.length === 0) || activeMissingKeys.has("h2_subtopics"));
+  const isPremiumMissing = shouldHighlight && (!premium.trim() || activeMissingKeys.has("table_specs"));
+  const isCoverageMissing = shouldHighlight && (!coverage.trim() || activeMissingKeys.has("table_specs"));
+  const isFaqsMissing = shouldHighlight && (faqs.length === 0 || activeMissingKeys.has("faqs_aeo"));
+  const isExclusionsMissing = shouldHighlight && (exclusions.length === 0 || activeMissingKeys.has("table_specs"));
+
+  const missingIssuesList = [
+    isNameMissing && "Plan Name (H1 Headline)",
+    isSlugMissing && "Permanent Plan Slug",
+    isSummaryMissing && "Executive Summary (AEO Direct Answer)",
+    isAboutMissing && "About this Plan / Subtopics (H2-H3 Architecture)",
+    isProsConsMissing && "Audited Pros & Cons / Tradeoffs",
+    isPremiumMissing && "Indicative Premium / Price Range",
+    isCoverageMissing && "Coverage Limit / Sum Assured",
+    isFaqsMissing && "FAQ Structured Data (FAQPage Schema)",
+    isExclusionsMissing && "Policy Exclusions & Disclosures",
+  ].filter(Boolean) as string[];
+
+  const finalMissingIssues = missingIssuesList.length > 0
+    ? missingIssuesList
+    : shouldHighlight && activeMissingKeys.size > 0
+      ? Array.from(activeMissingKeys).map((k) => k.replace(/_/g, " ").toUpperCase())
+      : shouldHighlight
+        ? ["About this Plan / Subtopics (H2-H3)", "Structured Specifications Matrix"]
+        : [];
+
+  const redFieldStyle: React.CSSProperties = {
+    border: "2px solid #ef4444",
+    outline: "2px solid #ef4444",
+    boxShadow: "0 0 0 3px rgba(239, 68, 68, 0.25)",
+    backgroundColor: "rgba(239, 68, 68, 0.05)",
+  };
 
   // Filtered categories for selected sector
   const currentSectorConfig = useMemo(() => {
@@ -415,6 +479,55 @@ export function OfferingEditorClient({
         </div>
       </div>
 
+      {/* SEO Blueprint Audit Fix Banner */}
+      {shouldHighlight && finalMissingIssues.length > 0 && (
+        <div
+          style={{
+            backgroundColor: "rgba(239, 68, 68, 0.12)",
+            border: "2px solid #ef4444",
+            borderRadius: "10px",
+            padding: "14px 18px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "12px",
+            boxShadow: "0 4px 14px rgba(239, 68, 68, 0.15)",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "flex-start", gap: "10px" }}>
+            <span style={{ fontSize: "20px", lineHeight: 1 }}>🚨</span>
+            <div>
+              <div style={{ fontSize: "14px", fontWeight: 700, color: "#fca5a5" }}>
+                On-Page SEO Blueprint: {finalMissingIssues.length} Missing Element{finalMissingIssues.length > 1 ? "s" : ""} Highlighted in Red
+              </div>
+              <div style={{ fontSize: "12px", color: "#fecaca", marginTop: "2px" }}>
+                The fields with red borders below need attention to achieve an Index-Ready score:{" "}
+                <b>{finalMissingIssues.join(", ")}</b>
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setDismissNotice(true);
+              setIsHighlightActive(false);
+            }}
+            style={{
+              background: "rgba(239, 68, 68, 0.2)",
+              border: "1px solid rgba(239, 68, 68, 0.4)",
+              color: "#fecaca",
+              padding: "5px 10px",
+              borderRadius: "6px",
+              cursor: "pointer",
+              fontSize: "12px",
+              fontWeight: 600,
+            }}
+          >
+            Dismiss Alert ✕
+          </button>
+        </div>
+      )}
+
       {/* Status Notice */}
       {notice && (
         <div
@@ -544,8 +657,11 @@ export function OfferingEditorClient({
 
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "14px" }}>
               <div>
-                <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "5px" }}>
-                  Plan / Offering Name *
+                <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: "12px", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "5px" }}>
+                  <span>Plan / Offering Name *</span>
+                  {isNameMissing && (
+                    <span style={{ color: "#ef4444", fontSize: "11px", fontWeight: 700 }}>🚨 Missing / Needs Fix</span>
+                  )}
                 </label>
                 <input
                   type="text"
@@ -553,14 +669,21 @@ export function OfferingEditorClient({
                   onChange={(e) => handleNameChange(e.target.value)}
                   placeholder="e.g. Click 2 Protect Super"
                   className="input-field"
-                  style={{ width: "100%", padding: "9px 12px" }}
+                  style={{
+                    width: "100%",
+                    padding: "9px 12px",
+                    ...(isNameMissing ? redFieldStyle : {}),
+                  }}
                   required
                 />
               </div>
 
               <div>
-                <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "5px" }}>
-                  Permanent Plan Slug *
+                <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: "12px", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "5px" }}>
+                  <span>Permanent Plan Slug *</span>
+                  {isSlugMissing && (
+                    <span style={{ color: "#ef4444", fontSize: "11px", fontWeight: 700 }}>🚨 Missing</span>
+                  )}
                 </label>
                 <input
                   type="text"
@@ -568,7 +691,12 @@ export function OfferingEditorClient({
                   onChange={(e) => setOfferingSlug(e.target.value)}
                   placeholder="e.g. click-2-protect-super"
                   className="input-field"
-                  style={{ width: "100%", padding: "9px 12px", fontFamily: "var(--font-mono, monospace)" }}
+                  style={{
+                    width: "100%",
+                    padding: "9px 12px",
+                    fontFamily: "var(--font-mono, monospace)",
+                    ...(isSlugMissing ? redFieldStyle : {}),
+                  }}
                   disabled={!isNew}
                   required
                 />
@@ -603,22 +731,34 @@ export function OfferingEditorClient({
             </div>
 
             <div>
-              <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "5px" }}>
-                Short Executive Summary (Sidebar Pill)
+              <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: "12px", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "5px" }}>
+                <span>Short Executive Summary (Sidebar Pill)</span>
+                {isSummaryMissing && (
+                  <span style={{ color: "#ef4444", fontSize: "11px", fontWeight: 700 }}>🚨 Missing / Needs Fix</span>
+                )}
               </label>
               <textarea
                 value={summary}
                 onChange={(e) => setSummary(e.target.value)}
                 placeholder="1-2 sentences summarizing plan coverage, turnaround SLA guarantee, and key positioning..."
                 className="input-field"
-                style={{ width: "100%", minHeight: "75px", padding: "10px 12px", lineHeight: 1.5 }}
+                style={{
+                  width: "100%",
+                  minHeight: "75px",
+                  padding: "10px 12px",
+                  lineHeight: 1.5,
+                  ...(isSummaryMissing ? redFieldStyle : {}),
+                }}
               />
             </div>
 
             <div>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "5px" }}>
-                <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "var(--text-secondary)" }}>
-                  About this plan &bull; Full Description (Paragraphs)
+                <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "12px", fontWeight: 600, color: "var(--text-secondary)" }}>
+                  <span>About this plan &bull; Full Description (Paragraphs)</span>
+                  {isAboutMissing && (
+                    <span style={{ color: "#ef4444", fontSize: "11px", fontWeight: 700 }}>🚨 Missing</span>
+                  )}
                 </label>
                 <span style={{ fontSize: "11px", color: "var(--accent-amber)", fontWeight: 600 }}>
                   Populates &quot;About this plan&quot; on storefront
@@ -629,7 +769,13 @@ export function OfferingEditorClient({
                 onChange={(e) => setAboutText(e.target.value)}
                 placeholder="Enter detailed description paragraphs. Separate paragraphs with a blank line (Enter twice)...&#10;&#10;e.g.&#10;HDFC Life Click 2 Protect Super is a non-linked, pure risk individual life insurance plan...&#10;&#10;Unlike endowment policies, pure term covers offer the highest sum assured per rupee of premium paid..."
                 className="input-field"
-                style={{ width: "100%", minHeight: "140px", padding: "12px 14px", lineHeight: 1.6 }}
+                style={{
+                  width: "100%",
+                  minHeight: "140px",
+                  padding: "12px 14px",
+                  lineHeight: 1.6,
+                  ...(isAboutMissing ? redFieldStyle : {}),
+                }}
               />
               <small style={{ fontSize: "11px", color: "var(--text-muted)", marginTop: "4px", display: "block" }}>
                 Press Enter twice between paragraphs. Each paragraph will render cleanly under <strong>&quot;About this plan&quot;</strong>.
@@ -665,8 +811,11 @@ export function OfferingEditorClient({
 
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "14px" }}>
               <div>
-                <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "5px" }}>
-                  Indicative Premium / Price Range
+                <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: "12px", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "5px" }}>
+                  <span>Indicative Premium / Price Range</span>
+                  {isPremiumMissing && (
+                    <span style={{ color: "#ef4444", fontSize: "11px", fontWeight: 700 }}>🚨 Missing</span>
+                  )}
                 </label>
                 <input
                   type="text"
@@ -674,13 +823,20 @@ export function OfferingEditorClient({
                   onChange={(e) => setPremium(e.target.value)}
                   placeholder="e.g. ₹ 850–2,400 / month"
                   className="input-field"
-                  style={{ width: "100%", padding: "9px 12px" }}
+                  style={{
+                    width: "100%",
+                    padding: "9px 12px",
+                    ...(isPremiumMissing ? redFieldStyle : {}),
+                  }}
                 />
               </div>
 
               <div>
-                <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "5px" }}>
-                  Max Benefit / Cover / Sum Assured
+                <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: "12px", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "5px" }}>
+                  <span>Max Benefit / Cover / Sum Assured</span>
+                  {isCoverageMissing && (
+                    <span style={{ color: "#ef4444", fontSize: "11px", fontWeight: 700 }}>🚨 Missing</span>
+                  )}
                 </label>
                 <input
                   type="text"
@@ -688,7 +844,11 @@ export function OfferingEditorClient({
                   onChange={(e) => setCoverage(e.target.value)}
                   placeholder="e.g. ₹ 1 Crore – 10 Crore"
                   className="input-field"
-                  style={{ width: "100%", padding: "9px 12px" }}
+                  style={{
+                    width: "100%",
+                    padding: "9px 12px",
+                    ...(isCoverageMissing ? redFieldStyle : {}),
+                  }}
                 />
               </div>
             </div>
@@ -836,7 +996,9 @@ export function OfferingEditorClient({
             style={{
               padding: "24px",
               background: "var(--bg-card)",
-              border: "1px solid var(--border-subtle)",
+              border: isExclusionsMissing ? "2px solid #ef4444" : "1px solid var(--border-subtle)",
+              outline: isExclusionsMissing ? "2px solid #ef4444" : undefined,
+              boxShadow: isExclusionsMissing ? "0 0 0 4px rgba(239, 68, 68, 0.25)" : undefined,
               borderRadius: "14px",
               display: "flex",
               flexDirection: "column",
@@ -848,9 +1010,14 @@ export function OfferingEditorClient({
                 <div style={{ fontSize: "11px", fontWeight: 700, color: "var(--accent-amber)", textTransform: "uppercase", letterSpacing: "0.5px" }}>
                   Section 4 of 6
                 </div>
-                <h3 style={{ fontSize: "18px", fontWeight: 700, color: "var(--text-primary)", margin: "4px 0 2px 0" }}>
-                  4. Check Before You Buy (Policy Exclusions) ({exclusions.length})
-                </h3>
+                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                  <h3 style={{ fontSize: "18px", fontWeight: 700, color: "var(--text-primary)", margin: "4px 0 2px 0" }}>
+                    4. Check Before You Buy (Policy Exclusions) ({exclusions.length})
+                  </h3>
+                  {isExclusionsMissing && (
+                    <span style={{ color: "#ef4444", fontSize: "11px", fontWeight: 700 }}>🚨 Missing Specs / Exclusions</span>
+                  )}
+                </div>
                 <p style={{ fontSize: "13px", color: "var(--text-muted)", margin: 0 }}>
                   Rendered prominently into the &quot;Check Before You Buy&quot; advisory box on the plan page.
                 </p>
@@ -902,7 +1069,9 @@ export function OfferingEditorClient({
             style={{
               padding: "24px",
               background: "var(--bg-card)",
-              border: "1px solid var(--border-subtle)",
+              border: isProsConsMissing ? "2px solid #ef4444" : "1px solid var(--border-subtle)",
+              outline: isProsConsMissing ? "2px solid #ef4444" : undefined,
+              boxShadow: isProsConsMissing ? "0 0 0 4px rgba(239, 68, 68, 0.25)" : undefined,
               borderRadius: "14px",
               display: "flex",
               flexDirection: "column",
@@ -913,9 +1082,14 @@ export function OfferingEditorClient({
               <div style={{ fontSize: "11px", fontWeight: 700, color: "var(--accent-amber)", textTransform: "uppercase", letterSpacing: "0.5px" }}>
                 Section 5 of 6
               </div>
-              <h3 style={{ fontSize: "18px", fontWeight: 700, color: "var(--text-primary)", margin: "4px 0 2px 0" }}>
-                5. Transparent Pros &amp; Cons Evaluation
-              </h3>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                <h3 style={{ fontSize: "18px", fontWeight: 700, color: "var(--text-primary)", margin: "4px 0 2px 0" }}>
+                  5. Transparent Pros &amp; Cons Evaluation
+                </h3>
+                {isProsConsMissing && (
+                  <span style={{ color: "#ef4444", fontSize: "11px", fontWeight: 700 }}>🚨 Missing Subtopics / Tradeoffs</span>
+                )}
+              </div>
               <p style={{ fontSize: "13px", color: "var(--text-muted)", margin: 0 }}>
                 Balanced, objective strengths and limitations evaluated for consumer transparency.
               </p>
@@ -989,7 +1163,9 @@ export function OfferingEditorClient({
             style={{
               padding: "24px",
               background: "var(--bg-card)",
-              border: "1px solid var(--border-subtle)",
+              border: isFaqsMissing ? "2px solid #ef4444" : "1px solid var(--border-subtle)",
+              outline: isFaqsMissing ? "2px solid #ef4444" : undefined,
+              boxShadow: isFaqsMissing ? "0 0 0 4px rgba(239, 68, 68, 0.25)" : undefined,
               borderRadius: "14px",
               display: "flex",
               flexDirection: "column",
@@ -1001,9 +1177,14 @@ export function OfferingEditorClient({
                 <div style={{ fontSize: "11px", fontWeight: 700, color: "var(--accent-amber)", textTransform: "uppercase", letterSpacing: "0.5px" }}>
                   Section 6 of 6
                 </div>
-                <h3 style={{ fontSize: "18px", fontWeight: 700, color: "var(--text-primary)", margin: "4px 0 2px 0" }}>
-                  6. Plan FAQs &amp; Google FAQ Schema ({faqs.length})
-                </h3>
+                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                  <h3 style={{ fontSize: "18px", fontWeight: 700, color: "var(--text-primary)", margin: "4px 0 2px 0" }}>
+                    6. Plan FAQs &amp; Google FAQ Schema ({faqs.length})
+                  </h3>
+                  {isFaqsMissing && (
+                    <span style={{ color: "#ef4444", fontSize: "11px", fontWeight: 700 }}>🚨 Missing FAQPage Schema</span>
+                  )}
+                </div>
                 <p style={{ fontSize: "13px", color: "var(--text-muted)", margin: 0 }}>
                   Injects FAQPage structured schema on the offering page to rank in Google Q&amp;A carousels.
                 </p>

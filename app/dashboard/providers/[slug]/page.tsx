@@ -1,14 +1,22 @@
 import { getProviderBySlug, listSectors, listOfferings } from "../../../../lib/storage";
 import { ProviderEditorClient } from "./ProviderEditorClient";
 
-type Props = { params: Promise<{ slug: string }> };
+type Props = {
+  params: Promise<{ slug: string }>;
+  searchParams?: Promise<{ sector?: string; highlightMissing?: string; missing?: string }>;
+};
 
 export const metadata = {
   title: "Brand Profile Editor — TrustValue CMS",
 };
 
-export default async function ProviderEditorPage({ params }: Props) {
+export default async function ProviderEditorPage({ params, searchParams }: Props) {
   const { slug } = await params;
+  const sp = searchParams ? await searchParams : {};
+  const highlightMissing = sp.highlightMissing === "true";
+  const missingKeys = sp.missing ? sp.missing.split(",") : [];
+  const targetSector = sp.sector;
+
   const initialProvider = slug === "new" ? null : getProviderBySlug(slug);
   const sectors = listSectors().map((s) => ({ slug: s.slug, name: s.name, icon: s.icon }));
   const allOfferings = listOfferings();
@@ -18,8 +26,11 @@ export default async function ProviderEditorPage({ params }: Props) {
     <ProviderEditorClient
       initialProvider={initialProvider}
       slug={slug}
+      targetSector={targetSector}
       availableSectors={sectors}
       linkedOfferings={linkedOfferings}
+      highlightMissing={highlightMissing}
+      missingKeys={missingKeys}
     />
   );
 }

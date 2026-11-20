@@ -2,7 +2,7 @@
 
 import { useState, useMemo } from "react";
 import Link from "next/link";
-import { FolderTree, Search, ExternalLink, Package, ArrowRight, Layers, Sparkles, Plus, X, Check } from "lucide-react";
+import { FolderTree, Search, ExternalLink, Package, ArrowRight, Layers, Plus, X, Check, Trash2, Edit3 } from "lucide-react";
 import { ResolvedCategory } from "../../../lib/types";
 
 interface SectorSummary {
@@ -14,15 +14,43 @@ interface SectorSummary {
 interface Props {
   initialCategories: ResolvedCategory[];
   availableSectors?: SectorSummary[];
+  initialSearch?: string;
+  highlightMissing?: boolean;
+  missingKeys?: string[];
 }
 
-export function SectorCategoriesClient({ initialCategories, availableSectors = [] }: Props) {
+export function SectorCategoriesClient({
+  initialCategories,
+  availableSectors = [],
+  initialSearch = "",
+  highlightMissing = false,
+  missingKeys = [],
+}: Props) {
   const [categories, setCategories] = useState<ResolvedCategory[]>(initialCategories);
   const [selectedSector, setSelectedSector] = useState<string>("all");
-  const [searchQuery, setSearchQuery] = useState<string>("");
+  const [dismissNotice, setDismissNotice] = useState(false);
+  const [isHighlightActive, setIsHighlightActive] = useState(() => {
+    if (highlightMissing) return true;
+    if (typeof window !== "undefined") {
+      return new URLSearchParams(window.location.search).get("highlightMissing") === "true";
+    }
+    return false;
+  });
+
+  const activeSearchQuery = useMemo(() => {
+    if (initialSearch) return initialSearch;
+    if (typeof window !== "undefined") {
+      return new URLSearchParams(window.location.search).get("search") || "";
+    }
+    return "";
+  }, [initialSearch]);
+
+  const [searchQuery, setSearchQuery] = useState<string>(initialSearch || activeSearchQuery);
+  const shouldHighlight = Boolean(isHighlightActive && !dismissNotice);
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingCategory, setEditingCategory] = useState<ResolvedCategory | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formSector, setFormSector] = useState(availableSectors[0]?.slug || "insurance");
   const [formParent, setFormParent] = useState("");
@@ -30,6 +58,28 @@ export function SectorCategoriesClient({ initialCategories, availableSectors = [
   const [formSlug, setFormSlug] = useState("");
   const [formIntro, setFormIntro] = useState("");
   const [statusMsg, setStatusMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
+  const handleOpenCreate = () => {
+    setEditingCategory(null);
+    setFormSector(availableSectors[0]?.slug || "insurance");
+    setFormParent("");
+    setFormName("");
+    setFormSlug("");
+    setFormIntro("");
+    setStatusMsg(null);
+    setIsModalOpen(true);
+  };
+
+  const handleOpenEdit = (cat: ResolvedCategory) => {
+    setEditingCategory(cat);
+    setFormSector(cat.sectorSlug);
+    setFormParent(cat.path.length > 1 ? cat.path[0] : "");
+    setFormName(cat.name);
+    setFormSlug(cat.slug);
+    setFormIntro("");
+    setStatusMsg(null);
+    setIsModalOpen(true);
+  };
 
   // Available parent categories for currently selected sector in modal
   const currentSectorParents = useMemo(() => {
@@ -65,11 +115,13 @@ export function SectorCategoriesClient({ initialCategories, availableSectors = [
 
   const handleNameChange = (val: string) => {
     setFormName(val);
-    const autoSlug = val.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-    setFormSlug(autoSlug);
+    if (!editingCategory) {
+      const autoSlug = val.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+      setFormSlug(autoSlug);
+    }
   };
 
-  const handleCreateCategory = async (e: React.FormEvent) => {
+  const handleSubmitCategory = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formSector || !formName || !formSlug) {
       setStatusMsg({ type: "error", text: "Sector, name, and slug are required." });
@@ -80,41 +132,70 @@ export function SectorCategoriesClient({ initialCategories, availableSectors = [
     setStatusMsg(null);
 
     try {
-      const res = await fetch("/api/v1/categories", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      if (editingCategory) {
+        // Edit existing category
+        const res = await fetch(`/api/v1/categories/${editingCategory.slug}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            sectorSlug: formSector,
+            name: formName.trim(),
+            intro: formIntro.trim() || undefined,
+          }),
+        });
+
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || "Failed to update category");
+        }
+
+        setCategories((prev) =>
+          prev.map((c) =>
+            c.slug === editingCategory.slug && c.sectorSlug === editingCategory.sectorSlug
+              ? { ...c, name: formName.trim() }
+              : c
+          )
+        );
+        setStatusMsg({ type: "success", text: `Category "${formName}" updated successfully!` });
+      } else {
+        // Create new category
+        const res = await fetch("/api/v1/categories", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            sectorSlug: formSector,
+            name: formName.trim(),
+            slug: formSlug.trim(),
+            parentCategorySlug: formParent || undefined,
+            intro: formIntro.trim() || undefined,
+          }),
+        });
+
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || "Failed to create category");
+        }
+
+        // Add to local state immediately
+        const secObj = availableSectors.find((s) => s.slug === formSector);
+        const parentPath = formParent ? [formParent, formSlug] : [formSlug];
+        const newResolved: ResolvedCategory = {
           sectorSlug: formSector,
-          name: formName.trim(),
-          slug: formSlug.trim(),
-          parentCategorySlug: formParent || undefined,
-          intro: formIntro.trim() || undefined,
-        }),
-      });
+          sectorName: secObj ? secObj.name : formSector,
+          slug: formSlug,
+          name: formName,
+          path: parentPath,
+          level: formParent ? 2 : 1,
+          offeringsCount: 0,
+        };
 
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Failed to create category");
+        setCategories((prev) => [newResolved, ...prev]);
+        setStatusMsg({ type: "success", text: `Category "${formName}" created successfully!` });
       }
-
-      // Add to local state immediately
-      const secObj = availableSectors.find((s) => s.slug === formSector);
-      const parentPath = formParent ? [formParent, formSlug] : [formSlug];
-      const newResolved: ResolvedCategory = {
-        sectorSlug: formSector,
-        sectorName: secObj ? secObj.name : formSector,
-        slug: formSlug,
-        name: formName,
-        path: parentPath,
-        level: formParent ? 2 : 1,
-        offeringsCount: 0,
-      };
-
-      setCategories((prev) => [newResolved, ...prev]);
-      setStatusMsg({ type: "success", text: `Category "${formName}" created successfully!` });
 
       setTimeout(() => {
         setIsModalOpen(false);
+        setEditingCategory(null);
         setFormName("");
         setFormSlug("");
         setFormIntro("");
@@ -128,64 +209,39 @@ export function SectorCategoriesClient({ initialCategories, availableSectors = [
     }
   };
 
+  const handleDeleteCategory = async (sectorSlug: string, categorySlug: string, categoryName: string) => {
+    const confirmed = window.confirm(
+      `⚠️ Delete category "${categoryName}" from sector "${sectorSlug}"?\n\nThis cannot be undone.`
+    );
+    if (!confirmed) return;
+
+    try {
+      const res = await fetch(`/api/v1/categories/${categorySlug}?sectorSlug=${sectorSlug}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setCategories((prev) => prev.filter(
+          (c) => !(c.slug === categorySlug && c.sectorSlug === sectorSlug)
+        ));
+      } else {
+        alert(`Failed to delete: ${data.error || "Unknown error"}`);
+      }
+    } catch (err: any) {
+      alert(`Error: ${err.message}`);
+    }
+  };
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
-      {/* Header */}
-      <div style={{
-        background: "linear-gradient(135deg, rgba(37,99,235,0.12) 0%, rgba(15,23,42,0.85) 100%)",
-        border: "1px solid rgba(59,130,246,0.3)",
-        borderRadius: "14px",
-        padding: "24px 28px",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "space-between",
-      }}>
-        <div>
-          <div style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "6px",
-            fontSize: "12px",
-            color: "var(--accent-blue)",
-            fontWeight: 700,
-            textTransform: "uppercase",
-            letterSpacing: "0.5px",
-            marginBottom: "6px"
-          }}>
-            <Sparkles size={14} /> Level 1 &amp; 2 Taxonomy Architecture
-          </div>
-          <h2 style={{ fontSize: "22px", fontWeight: 700, color: "var(--text-primary)", margin: "0 0 6px 0" }}>
-            Sector Categories Taxonomy
-          </h2>
-          <p style={{ fontSize: "14px", color: "var(--text-secondary)", margin: 0, maxWidth: "680px" }}>
-            Hierarchical categories authored in <code style={{ color: "#38bdf8" }}>content/sectors/[sector].json</code>. Every category routes to <code style={{ color: "#a7f3d0" }}>/[sector]/[category]</code> and categorizes audited products &amp; provider plans.
-          </p>
-        </div>
-
-        <div style={{
-          padding: "12px 18px",
-          borderRadius: "10px",
-          background: "rgba(15,23,42,0.8)",
-          border: "1px solid var(--border-subtle)",
-          textAlign: "center"
-        }}>
-          <div style={{ fontSize: "24px", fontWeight: 800, color: "var(--text-primary)" }}>{categories.length}</div>
-          <div style={{ fontSize: "11px", color: "var(--text-muted)", textTransform: "uppercase", fontWeight: 600 }}>
-            Mapped Categories
-          </div>
-        </div>
-      </div>
-
       {/* Toolbar: Sector filter, Search & Add Category (Sticky Pinned) */}
       <div
         className="sticky-filter-bar"
         style={{
           display: "flex",
-          flexWrap: "wrap",
-          alignItems: "center",
-          justifyContent: "space-between",
+          flexDirection: "column",
           gap: "14px",
-          padding: "14px 18px",
+          padding: "16px 20px",
         }}
       >
         {/* Sector Pills */}
@@ -229,9 +285,9 @@ export function SectorCategoriesClient({ initialCategories, availableSectors = [
           })}
         </div>
 
-        {/* Search & Add Button */}
-        <div style={{ display: "flex", alignItems: "center", gap: "10px", flex: "1 1 320px", justifyContent: "flex-end" }}>
-          <div style={{ position: "relative", minWidth: "220px", maxWidth: "340px", flex: 1 }}>
+        {/* Search & Add Button (Centered) */}
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "12px", width: "100%", paddingTop: "2px" }}>
+          <div style={{ position: "relative", width: "100%", maxWidth: "440px" }}>
             <Search size={15} style={{ position: "absolute", left: "12px", top: "50%", transform: "translateY(-50%)", color: "#64748b" }} />
             <input
               type="text"
@@ -240,8 +296,8 @@ export function SectorCategoriesClient({ initialCategories, availableSectors = [
               onChange={(e) => setSearchQuery(e.target.value)}
               style={{
                 width: "100%",
-                padding: "7px 12px 7px 34px",
-                borderRadius: "6px",
+                padding: "8px 12px 8px 36px",
+                borderRadius: "8px",
                 background: "var(--bg-main)",
                 border: "1px solid var(--border-subtle)",
                 color: "var(--text-primary)",
@@ -252,14 +308,70 @@ export function SectorCategoriesClient({ initialCategories, availableSectors = [
           </div>
 
           <button
-            onClick={() => setIsModalOpen(true)}
+            onClick={handleOpenCreate}
             className="btn btn-primary"
-            style={{ whiteSpace: "nowrap", padding: "7px 14px", display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "13px" }}
+            style={{
+              whiteSpace: "nowrap",
+              padding: "8px 16px",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "6px",
+              fontSize: "13px",
+              borderRadius: "8px",
+            }}
           >
             <Plus size={15} /> Add Category
           </button>
         </div>
       </div>
+
+      {/* SEO Blueprint Audit Fix Banner */}
+      {shouldHighlight && (
+        <div
+          style={{
+            backgroundColor: "rgba(239, 68, 68, 0.12)",
+            border: "2px solid #ef4444",
+            borderRadius: "10px",
+            padding: "14px 18px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "12px",
+            boxShadow: "0 4px 14px rgba(239, 68, 68, 0.15)",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "flex-start", gap: "10px" }}>
+            <span style={{ fontSize: "20px", lineHeight: 1 }}>🚨</span>
+            <div>
+              <div style={{ fontSize: "14px", fontWeight: 700, color: "#fca5a5" }}>
+                On-Page SEO Blueprint: Category Filtered &amp; Highlighted for Review
+              </div>
+              <div style={{ fontSize: "12px", color: "#fecaca", marginTop: "2px" }}>
+                Categories highlighted below require structured description, canonical review, or breadcrumb schema verification to achieve Index-Ready status.
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setDismissNotice(true);
+              setIsHighlightActive(false);
+            }}
+            style={{
+              background: "rgba(239, 68, 68, 0.2)",
+              border: "1px solid rgba(239, 68, 68, 0.4)",
+              color: "#fecaca",
+              padding: "5px 10px",
+              borderRadius: "6px",
+              cursor: "pointer",
+              fontSize: "12px",
+              fontWeight: 600,
+            }}
+          >
+            Dismiss Alert ✕
+          </button>
+        </div>
+      )}
 
       {/* Table of Relational Categories */}
       <div className="card" style={{ padding: 0, overflow: "hidden" }}>
@@ -271,18 +383,34 @@ export function SectorCategoriesClient({ initialCategories, availableSectors = [
               <th style={{ padding: "12px 16px", color: "var(--text-muted)", fontWeight: 600 }}>Taxonomy Depth</th>
               <th style={{ padding: "12px 16px", color: "var(--text-muted)", fontWeight: 600 }}>Canonical Path</th>
               <th style={{ padding: "12px 16px", color: "var(--text-muted)", fontWeight: 600 }}>Audited Products</th>
-              <th style={{ padding: "12px 16px", color: "var(--text-muted)", fontWeight: 600, textAlign: "right" }}>Storefront URL</th>
+              <th style={{ padding: "12px 16px", color: "var(--text-muted)", fontWeight: 600, textAlign: "right" }}>Actions</th>
             </tr>
           </thead>
           <tbody>
             {filtered.map((cat, idx) => {
               const liveUrl = `http://localhost:3000/${cat.sectorSlug}/${cat.path.join("/")}`;
+              const isRowTargeted = shouldHighlight && searchQuery && (
+                cat.slug.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                cat.name.toLowerCase().includes(searchQuery.toLowerCase())
+              );
               return (
-                <tr key={idx} style={{ borderBottom: "1px solid var(--border-subtle)" }}>
+                <tr
+                  key={idx}
+                  style={{
+                    borderBottom: "1px solid var(--border-subtle)",
+                    backgroundColor: isRowTargeted ? "rgba(239, 68, 68, 0.08)" : undefined,
+                    outline: isRowTargeted ? "2px solid #ef4444" : undefined,
+                  }}
+                >
                   <td style={{ padding: "12px 16px", fontWeight: 600, color: "var(--text-primary)" }}>
                     <div style={{ display: "flex", alignItems: "center", gap: "8px", paddingLeft: `${(cat.level - 1) * 16}px` }}>
                       <FolderTree size={14} style={{ color: cat.level === 1 ? "var(--accent-blue)" : "#a855f7" }} />
                       <span>{cat.name}</span>
+                      {isRowTargeted && (
+                        <span style={{ backgroundColor: "#ef4444", color: "#fff", fontSize: "10px", fontWeight: 700, padding: "1px 6px", borderRadius: "99px" }}>
+                          Audit Target
+                        </span>
+                      )}
                     </div>
                   </td>
                   <td style={{ padding: "12px 16px" }}>
@@ -326,22 +454,65 @@ export function SectorCategoriesClient({ initialCategories, availableSectors = [
                     </span>
                   </td>
                   <td style={{ padding: "12px 16px", textAlign: "right" }}>
-                    <a
-                      href={liveUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: "4px",
-                        fontSize: "12px",
-                        color: "var(--accent-blue)",
-                        textDecoration: "none",
-                        fontWeight: 600,
-                      }}
-                    >
-                      View Live <ExternalLink size={12} />
-                    </a>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: "8px" }}>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEdit(cat)}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "4px",
+                          padding: "4px 8px",
+                          borderRadius: "6px",
+                          background: "rgba(59, 130, 246, 0.12)",
+                          border: "1px solid rgba(59, 130, 246, 0.3)",
+                          color: "#60a5fa",
+                          fontSize: "11px",
+                          fontWeight: 600,
+                          cursor: "pointer",
+                          transition: "all 0.15s ease",
+                        }}
+                        title={`Edit category "${cat.name}"`}
+                      >
+                        <Edit3 size={11} /> Edit
+                      </button>
+                      <a
+                        href={liveUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "4px",
+                          fontSize: "12px",
+                          color: "var(--accent-blue)",
+                          textDecoration: "none",
+                          fontWeight: 600,
+                        }}
+                      >
+                        View Live <ExternalLink size={12} />
+                      </a>
+                      <button
+                        onClick={() => handleDeleteCategory(cat.sectorSlug, cat.slug, cat.name)}
+                        style={{
+                          padding: "4px 8px",
+                          borderRadius: "6px",
+                          background: "rgba(239, 68, 68, 0.1)",
+                          border: "1px solid rgba(239, 68, 68, 0.3)",
+                          color: "#f87171",
+                          cursor: "pointer",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "4px",
+                          fontSize: "11px",
+                          fontWeight: 600,
+                          transition: "all 0.15s ease",
+                        }}
+                        title={`Delete category "${cat.name}"`}
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
                   </td>
                 </tr>
               );
@@ -386,31 +557,35 @@ export function SectorCategoriesClient({ initialCategories, availableSectors = [
               <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                 <FolderTree size={20} style={{ color: "var(--accent-blue)" }} />
                 <h3 style={{ fontSize: "18px", fontWeight: 700, margin: 0, color: "var(--text-primary)" }}>
-                  Create Sector Category
+                  {editingCategory ? `Edit Category: ${editingCategory.name}` : "Create Sector Category"}
                 </h3>
               </div>
               <button
-                onClick={() => setIsModalOpen(false)}
+                onClick={() => {
+                  setIsModalOpen(false);
+                  setEditingCategory(null);
+                }}
                 style={{ background: "none", border: "none", color: "var(--text-muted)", cursor: "pointer", padding: "4px" }}
               >
                 <X size={18} />
               </button>
             </div>
 
-            <form onSubmit={handleCreateCategory} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+            <form onSubmit={handleSubmitCategory} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
               {/* Sector Selection */}
               <div>
                 <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "6px" }}>
-                  Parent Sector Hub *
+                  Parent Sector Hub * {editingCategory && "(Locked during edit)"}
                 </label>
                 <select
                   value={formSector}
+                  disabled={Boolean(editingCategory)}
                   onChange={(e) => {
                     setFormSector(e.target.value);
                     setFormParent("");
                   }}
                   className="input-field"
-                  style={{ width: "100%", padding: "8px 12px" }}
+                  style={{ width: "100%", padding: "8px 12px", opacity: editingCategory ? 0.7 : 1 }}
                 >
                   {sectors.map((s) => (
                     <option key={s.slug} value={s.slug}>
@@ -421,24 +596,26 @@ export function SectorCategoriesClient({ initialCategories, availableSectors = [
               </div>
 
               {/* Parent Category (Optional) */}
-              <div>
-                <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "6px" }}>
-                  Parent Category (Optional - for Level 2 nesting)
-                </label>
-                <select
-                  value={formParent}
-                  onChange={(e) => setFormParent(e.target.value)}
-                  className="input-field"
-                  style={{ width: "100%", padding: "8px 12px" }}
-                >
-                  <option value="">-- None (Top-Level Category) --</option>
-                  {currentSectorParents.map((c) => (
-                    <option key={c.slug} value={c.slug}>
-                      {c.name} ({c.slug})
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {!editingCategory && (
+                <div>
+                  <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "6px" }}>
+                    Parent Category (Optional - for Level 2 nesting)
+                  </label>
+                  <select
+                    value={formParent}
+                    onChange={(e) => setFormParent(e.target.value)}
+                    className="input-field"
+                    style={{ width: "100%", padding: "8px 12px" }}
+                  >
+                    <option value="">-- None (Top-Level Category) --</option>
+                    {currentSectorParents.map((c) => (
+                      <option key={c.slug} value={c.slug}>
+                        {c.name} ({c.slug})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               {/* Category Name */}
               <div>
@@ -459,15 +636,16 @@ export function SectorCategoriesClient({ initialCategories, availableSectors = [
               {/* Slug */}
               <div>
                 <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "6px" }}>
-                  URL Slug *
+                  URL Slug * {editingCategory && "(Immutable canonical identifier)"}
                 </label>
                 <input
                   type="text"
                   placeholder="e.g. critical-illness-insurance"
                   value={formSlug}
+                  disabled={Boolean(editingCategory)}
                   onChange={(e) => setFormSlug(e.target.value)}
                   className="input-field"
-                  style={{ width: "100%", padding: "8px 12px", fontFamily: "var(--font-mono, monospace)" }}
+                  style={{ width: "100%", padding: "8px 12px", fontFamily: "var(--font-mono, monospace)", opacity: editingCategory ? 0.7 : 1 }}
                   required
                 />
                 <span style={{ fontSize: "11px", color: "var(--text-muted)", marginTop: "4px", display: "block" }}>
@@ -507,7 +685,10 @@ export function SectorCategoriesClient({ initialCategories, availableSectors = [
               <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "8px" }}>
                 <button
                   type="button"
-                  onClick={() => setIsModalOpen(false)}
+                  onClick={() => {
+                    setIsModalOpen(false);
+                    setEditingCategory(null);
+                  }}
                   className="btn btn-secondary"
                   disabled={isSubmitting}
                   style={{
@@ -538,7 +719,7 @@ export function SectorCategoriesClient({ initialCategories, availableSectors = [
                     cursor: "pointer",
                   }}
                 >
-                  {isSubmitting ? "Saving..." : <><Check size={14} /> Save Category</>}
+                  {isSubmitting ? "Saving..." : editingCategory ? <><Check size={14} /> Update Category</> : <><Check size={14} /> Save Category</>}
                 </button>
               </div>
             </form>

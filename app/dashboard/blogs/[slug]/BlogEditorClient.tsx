@@ -28,6 +28,8 @@ import { FRONTEND_URL } from "../../../../lib/config";
 interface Props {
   initialPost: BlogPost | null;
   slug: string;
+  highlightMissing?: boolean;
+  missingKeys?: string[];
 }
 
 const SECTOR_DEFAULTS: Record<string, { name: string; slug: string }> = {
@@ -40,10 +42,24 @@ const SECTOR_DEFAULTS: Record<string, { name: string; slug: string }> = {
   general: { name: "General & Enterprise", slug: "general" },
 };
 
-export function BlogEditorClient({ initialPost, slug }: Props) {
+export function BlogEditorClient({
+  initialPost,
+  slug,
+  highlightMissing = false,
+  missingKeys = [],
+}: Props) {
   const router = useRouter();
   const [currentUser] = useState(() => getCurrentUser());
   const isNew = slug === "new";
+
+  const [isHighlightActive] = useState(() => {
+    if (highlightMissing) return true;
+    if (typeof window !== "undefined") {
+      return new URLSearchParams(window.location.search).get("highlightMissing") === "true";
+    }
+    return false;
+  });
+  const [dismissNotice, setDismissNotice] = useState(false);
 
   const [authorsInput, setAuthorsInput] = useState<string>(() => {
     if (initialPost?.authors && Array.isArray(initialPost.authors)) {
@@ -101,6 +117,49 @@ export function BlogEditorClient({ initialPost, slug }: Props) {
 
   const [isSaving, setIsSaving] = useState(false);
   const [treeNotice, setTreeNotice] = useState<string | null>(null);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiNotice, setAiNotice] = useState<string | null>(null);
+
+  const handleAiAction = async (task: "faq_generator" | "direct_answer" | "seo_optimizer" | "fact_check") => {
+    setAiLoading(true);
+    setAiNotice(null);
+    try {
+      const res = await fetch("/api/v1/agents/consult", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          agentId: "agency-orchestrator",
+          taskType: task,
+          inputContent: post.body,
+          context: post.title,
+        }),
+      });
+      const json = await res.json();
+      if (json.success && json.data) {
+        if (task === "faq_generator" && json.data.faqs) {
+          const formatted = json.data.faqs.map((f: any) => ({ q: f.question, a: f.answer }));
+          handleFieldChange("faqData", [...(post.faqData || []), ...formatted]);
+          setAiNotice("✨ Generated 3 Schema.org FAQ items into the repeater below!");
+        } else if (task === "direct_answer" && json.data.directAnswer) {
+          handleFieldChange("directAnswer", json.data.directAnswer);
+          setAiNotice("⚡ Direct Quick Answer synthesized for Google Featured Snippets!");
+        } else if (task === "seo_optimizer") {
+          handleSeoChange("focusKeyword", json.data.focusKeyword || post.seo?.focusKeyword || "");
+          handleSeoChange("description", json.data.suggestedDescription || post.seo?.description || "");
+          handleSeoChange("keywords", json.data.keywords || post.seo?.keywords || []);
+          setAiNotice("🔍 Focus Keyword & Meta Description updated with high-CTR signals!");
+        } else if (task === "fact_check") {
+          setAiNotice(`🛡️ ${json.data.verdict} (Confidence: ${json.data.confidence}%). Flags: ${json.data.flags?.join("; ")}`);
+        }
+      } else {
+        setAiNotice(`Error: ${json.error || "Agent consultation failed"}`);
+      }
+    } catch (err: any) {
+      setAiNotice(`Agent connection error: ${err.message}`);
+    } finally {
+      setAiLoading(false);
+    }
+  };
 
   const handleFieldChange = (key: keyof BlogPost, val: any) => {
     setPost((prev) => ({ ...prev, [key]: val }));
@@ -388,6 +447,30 @@ export function BlogEditorClient({ initialPost, slug }: Props) {
   const wordCount = post.body.trim().split(/\s+/).filter(Boolean).length;
   const seoAnalysis = analyzeSEO(post.seo, post.body);
 
+  // Dynamic missing flags for SEO Blueprint highlighting
+  const isTitleMissing = isHighlightActive && (!post.title || post.title.trim().length === 0 || post.title.length > 65);
+  const isDirectAnswerMissing = isHighlightActive && (!post.directAnswer || post.directAnswer.trim().length === 0);
+  const isSummaryMissing = isHighlightActive && (!post.summary || post.summary.trim().length === 0);
+  const isSeoTitleMissing = isHighlightActive && (!post.seo?.title || post.seo.title.trim().length === 0 || post.seo.title.length > 65);
+  const isSeoDescMissing = isHighlightActive && (!post.seo?.description || post.seo.description.trim().length === 0);
+  const isImageMissing = isHighlightActive && (!post.featuredImage || post.featuredImage.trim().length === 0);
+  const isAuthorMissing = isHighlightActive && (!authorsInput || authorsInput.trim().length === 0 || (post.authors || []).length < 2);
+
+  const missingIssuesList = [
+    isTitleMissing && "Question / Article Title (SERP limit <= 60 chars)",
+    isDirectAnswerMissing && "Direct Quick Answer (AEO First-Screen Snippet)",
+    isSummaryMissing && "Executive Summary / Lead Paragraph",
+    isSeoDescMissing && "SEO Meta Description (Google snippet)",
+    isImageMissing && "1200×630 Featured Social Image (Open Graph)",
+    isAuthorMissing && "E-E-A-T Authors (Minimum 2 verified contributors)",
+  ].filter(Boolean) as string[];
+
+  const redFieldStyle = {
+    border: "2px solid #ef4444",
+    boxShadow: "0 0 0 3px rgba(239, 68, 68, 0.25)",
+    backgroundColor: "rgba(239, 68, 68, 0.04)",
+  };
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
       {/* Top Bar */}
@@ -413,24 +496,193 @@ export function BlogEditorClient({ initialPost, slug }: Props) {
         )}
       </div>
 
+      {/* SEO Blueprint Audit Fix Banner */}
+      {isHighlightActive && missingIssuesList.length > 0 && !dismissNotice && (
+        <div
+          style={{
+            backgroundColor: "rgba(239, 68, 68, 0.12)",
+            border: "1px solid #ef4444",
+            borderRadius: "10px",
+            padding: "14px 18px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "12px",
+            boxShadow: "0 4px 14px rgba(239, 68, 68, 0.15)",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "flex-start", gap: "10px" }}>
+            <span style={{ fontSize: "20px", lineHeight: 1 }}>🚨</span>
+            <div>
+              <div style={{ fontSize: "14px", fontWeight: 700, color: "#fca5a5" }}>
+                On-Page SEO Blueprint: {missingIssuesList.length} Missing Field{missingIssuesList.length > 1 ? "s" : ""} Highlighted in Red
+              </div>
+              <div style={{ fontSize: "12px", color: "#fecaca", marginTop: "2px" }}>
+                The fields with red borders below need to be filled in to achieve an Index-Ready score:{" "}
+                <b>{missingIssuesList.join(", ")}</b>
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setDismissNotice(true)}
+            style={{
+              background: "transparent",
+              border: "none",
+              color: "#fca5a5",
+              cursor: "pointer",
+              fontSize: "16px",
+              padding: "4px 8px",
+            }}
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
       {/* Main Editor Layout */}
       <div className="editor-layout">
         {/* Left: Content Editor */}
         <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+          {/* Agency Agents Editorial Copilot Bar */}
+          <div
+            style={{
+              background: "linear-gradient(135deg, rgba(139, 92, 246, 0.12), rgba(30, 41, 59, 0.7))",
+              border: "1px solid rgba(139, 92, 246, 0.3)",
+              borderRadius: "12px",
+              padding: "16px 20px",
+              display: "flex",
+              flexDirection: "column",
+              gap: "10px",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "13px", fontWeight: 700, color: "#c084fc" }}>
+                <Sparkles size={16} /> Agency Agents Editorial Copilot (279 AI Agents)
+              </div>
+              <span style={{ fontSize: "11px", color: "var(--text-muted)" }}>
+                Autonomous Research &amp; Fact Checking
+              </span>
+            </div>
+
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+              <button
+                type="button"
+                onClick={() => handleAiAction("faq_generator")}
+                disabled={aiLoading}
+                className="btn btn-secondary"
+                style={{ fontSize: "12px", padding: "6px 12px", background: "rgba(139, 92, 246, 0.15)", border: "1px solid rgba(139, 92, 246, 0.4)", color: "#e2e8f0" }}
+              >
+                ✨ Auto-Generate FAQs
+              </button>
+              <button
+                type="button"
+                onClick={() => handleAiAction("direct_answer")}
+                disabled={aiLoading}
+                className="btn btn-secondary"
+                style={{ fontSize: "12px", padding: "6px 12px", background: "rgba(16, 185, 129, 0.15)", border: "1px solid rgba(16, 185, 129, 0.4)", color: "#e2e8f0" }}
+              >
+                ⚡ Synthesize Direct Answer
+              </button>
+              <button
+                type="button"
+                onClick={() => handleAiAction("seo_optimizer")}
+                disabled={aiLoading}
+                className="btn btn-secondary"
+                style={{ fontSize: "12px", padding: "6px 12px", background: "rgba(59, 130, 246, 0.15)", border: "1px solid rgba(59, 130, 246, 0.4)", color: "#e2e8f0" }}
+              >
+                🔍 Optimize SEO &amp; Keywords
+              </button>
+              <button
+                type="button"
+                onClick={() => handleAiAction("fact_check")}
+                disabled={aiLoading}
+                className="btn btn-secondary"
+                style={{ fontSize: "12px", padding: "6px 12px", background: "rgba(245, 158, 11, 0.15)", border: "1px solid rgba(245, 158, 11, 0.4)", color: "#e2e8f0" }}
+              >
+                🛡️ Statutory Fact Check
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowTreeBuilder(true)}
+                className="btn btn-secondary"
+                style={{ fontSize: "12px", padding: "6px 12px", background: "rgba(16, 185, 129, 0.15)", border: "1px solid rgba(16, 185, 129, 0.4)", color: "#34d399" }}
+              >
+                🌳 Stepped Tree Builder
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const svgHtml = buildCleanTreeSvg();
+                  setPost((prev) => ({
+                    ...prev,
+                    body: (prev.body || "") + "\n\n" + svgHtml,
+                  }));
+                  setAiNotice("⚡ Clean borderless Stepped Audit Tree inserted at end of article!");
+                }}
+                className="btn btn-secondary"
+                style={{ fontSize: "12px", padding: "6px 12px", background: "rgba(59, 130, 246, 0.15)", border: "1px solid rgba(59, 130, 246, 0.4)", color: "#60a5fa" }}
+              >
+                ⚡ Quick Insert Tree Chart
+              </button>
+            </div>
+
+            {aiNotice && (
+              <div
+                style={{
+                  fontSize: "12px",
+                  padding: "8px 12px",
+                  borderRadius: "6px",
+                  background: "rgba(15, 23, 42, 0.8)",
+                  border: "1px solid rgba(139, 92, 246, 0.4)",
+                  color: "#cbd5e1",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                }}
+              >
+                <span>{aiNotice}</span>
+                <button
+                  type="button"
+                  onClick={() => setAiNotice(null)}
+                  style={{ background: "transparent", border: "none", color: "inherit", cursor: "pointer" }}
+                >
+                  ✕
+                </button>
+              </div>
+            )}
+          </div>
+
           {/* Article Info Card */}
           <div className="card" style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
             <h3 style={{ fontSize: "15px", fontWeight: 700 }}>Question & Article Content</h3>
 
             <div className="form-group" style={{ marginBottom: 0 }}>
-              <label>Question / Article Title *</label>
+              <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                <span>Question / Article Title *</span>
+                {isTitleMissing && (
+                  <span style={{ color: "#ef4444", fontSize: "11px", fontWeight: 700 }}>
+                    🚨 Missing / Needs Fix
+                  </span>
+                )}
+              </label>
               <input
                 type="text"
                 value={post.title}
                 onChange={(e) => handleFieldChange("title", e.target.value)}
                 className="input-field"
-                style={{ fontSize: "16px", fontWeight: 600 }}
+                style={{
+                  fontSize: "16px",
+                  fontWeight: 600,
+                  ...(isTitleMissing ? redFieldStyle : {}),
+                }}
                 placeholder="e.g. Will Section 45 protect my claim after 3 years?"
               />
+              {isTitleMissing && (
+                <small style={{ color: "#f87171", fontSize: "11px", fontWeight: 600 }}>
+                  🚨 Title must be unique and within ~600px / 65 characters to avoid truncation.
+                </small>
+              )}
             </div>
 
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "14px" }}>
@@ -467,30 +719,61 @@ export function BlogEditorClient({ initialPost, slug }: Props) {
             </div>
 
             <div className="form-group" style={{ marginBottom: 0 }}>
-              <label>Direct Quick Answer (Featured at the top of the article)</label>
+              <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                <span>Direct Quick Answer (Featured at the top of the article)</span>
+                {isDirectAnswerMissing && (
+                  <span style={{ color: "#ef4444", fontSize: "11px", fontWeight: 700 }}>
+                    🚨 Missing AEO Answer
+                  </span>
+                )}
+              </label>
               <textarea
                 rows={2}
                 value={post.directAnswer || ""}
                 onChange={(e) => handleFieldChange("directAnswer", e.target.value)}
                 className="input-field"
                 placeholder="Provide a concise 1-2 sentence direct answer for visitors & featured snippets..."
-                style={{ fontFamily: "inherit" }}
+                style={{
+                  fontFamily: "inherit",
+                  ...(isDirectAnswerMissing ? redFieldStyle : {}),
+                }}
               />
+              {isDirectAnswerMissing && (
+                <small style={{ color: "#f87171", fontSize: "11px", fontWeight: 600 }}>
+                  🚨 Blueprint AEO Requirement: 1-2 sentence direct answer at the top of page for AI Overview citations.
+                </small>
+              )}
             </div>
 
             <div className="form-group" style={{ marginBottom: 0 }}>
-              <label>Executive Summary / Lead Paragraph (Italic highlight below Key Takeaway & on Blog Cards)</label>
+              <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                <span>Executive Summary / Lead Paragraph (Italic highlight below Key Takeaway &amp; on Blog Cards)</span>
+                {isSummaryMissing && (
+                  <span style={{ color: "#ef4444", fontSize: "11px", fontWeight: 700 }}>
+                    🚨 Missing Summary
+                  </span>
+                )}
+              </label>
               <textarea
                 rows={2}
                 value={post.summary || ""}
                 onChange={(e) => handleFieldChange("summary", e.target.value)}
                 className="input-field"
                 placeholder="Provide an executive summary / lead paragraph or leave blank..."
-                style={{ fontFamily: "inherit" }}
+                style={{
+                  fontFamily: "inherit",
+                  ...(isSummaryMissing ? redFieldStyle : {}),
+                }}
               />
-              <small style={{ color: "var(--text-muted)", fontSize: "11px" }}>
-                Renders directly under the Direct Statutory Key Takeaway card with the orange accent border.
-              </small>
+              {isSummaryMissing ? (
+                <small style={{ color: "#f87171", fontSize: "11px", fontWeight: 600 }}>
+                  🚨 Missing Summary: Executive summary is displayed on blog card previews and snippet grounding.
+                </small>
+              ) : (
+                <small style={{ color: "var(--text-muted)", fontSize: "11px" }}>
+                  Renders directly under the Direct Statutory Key Takeaway card with the orange accent border.
+                </small>
+              )}
             </div>
 
             <div className="form-group" style={{ marginBottom: 0 }}>
@@ -909,26 +1192,54 @@ export function BlogEditorClient({ initialPost, slug }: Props) {
             <h3 style={{ fontSize: "15px", fontWeight: 700 }}>Google Search Snippet Preview</h3>
 
             <div className="form-group" style={{ marginBottom: 0 }}>
-              <label>SEO Meta Title (recommended 50-60 chars)</label>
+              <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                <span>SEO Meta Title (recommended 50-60 chars)</span>
+                {isSeoTitleMissing && (
+                  <span style={{ color: "#ef4444", fontSize: "11px", fontWeight: 700 }}>
+                    🚨 Missing / Overlength
+                  </span>
+                )}
+              </label>
               <input
                 type="text"
                 value={post.seo.title}
                 onChange={(e) => handleSeoChange("title", e.target.value)}
                 className="input-field"
                 placeholder="Will iPhone 17 Support 120Hz? Complete Analysis"
+                style={isSeoTitleMissing ? redFieldStyle : undefined}
               />
+              {isSeoTitleMissing && (
+                <small style={{ color: "#f87171", fontSize: "11px", fontWeight: 600 }}>
+                  🚨 Meta title must be 35-65 characters to display completely in Google SERP.
+                </small>
+              )}
             </div>
 
             <div className="form-group" style={{ marginBottom: 0 }}>
-              <label>SEO Meta Description (recommended 140-160 chars)</label>
+              <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                <span>SEO Meta Description (recommended 140-160 chars)</span>
+                {isSeoDescMissing && (
+                  <span style={{ color: "#ef4444", fontSize: "11px", fontWeight: 700 }}>
+                    🚨 Missing Meta Description
+                  </span>
+                )}
+              </label>
               <textarea
                 rows={2}
                 value={post.seo.description}
                 onChange={(e) => handleSeoChange("description", e.target.value)}
                 className="input-field"
                 placeholder="Discover verified details regarding 120Hz display tech..."
-                style={{ fontFamily: "inherit" }}
+                style={{
+                  fontFamily: "inherit",
+                  ...(isSeoDescMissing ? redFieldStyle : {}),
+                }}
               />
+              {isSeoDescMissing && (
+                <small style={{ color: "#f87171", fontSize: "11px", fontWeight: 600 }}>
+                  🚨 Meta description is required. Target 120-160 characters describing verified value.
+                </small>
+              )}
             </div>
 
             {/* Live SERP Preview */}
@@ -1039,14 +1350,27 @@ export function BlogEditorClient({ initialPost, slug }: Props) {
             </div>
 
             <div className="form-group" style={{ marginBottom: 0 }}>
-              <label>Featured Image URL (WebP)</label>
+              <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                <span>Featured Image URL (WebP)</span>
+                {isImageMissing && (
+                  <span style={{ color: "#ef4444", fontSize: "11px", fontWeight: 700 }}>
+                    🚨 Missing OG Image
+                  </span>
+                )}
+              </label>
               <input
                 type="text"
                 value={post.featuredImage || ""}
                 onChange={(e) => handleFieldChange("featuredImage", e.target.value)}
                 className="input-field"
                 placeholder="https://.../image.webp"
+                style={isImageMissing ? redFieldStyle : undefined}
               />
+              {isImageMissing && (
+                <small style={{ color: "#f87171", fontSize: "11px", fontWeight: 600 }}>
+                  🚨 Open Graph 1200×630 banner image is required for rich social card previews.
+                </small>
+              )}
             </div>
 
             <div className="form-group" style={{ marginBottom: 0 }}>
@@ -1055,9 +1379,9 @@ export function BlogEditorClient({ initialPost, slug }: Props) {
                 <span style={{
                   fontSize: "11px",
                   fontWeight: 700,
-                  color: (post.authors || []).length >= 2 ? "#10b981" : "#f59e0b",
+                  color: isAuthorMissing ? "#ef4444" : (post.authors || []).length >= 2 ? "#10b981" : "#f59e0b",
                 }}>
-                  {(post.authors || []).length} Contributors
+                  {isAuthorMissing ? "🚨 Minimum 2 Authors Required" : `${(post.authors || []).length} Contributors`}
                 </span>
               </label>
               <input
@@ -1066,10 +1390,17 @@ export function BlogEditorClient({ initialPost, slug }: Props) {
                 onChange={(e) => handleAuthorsChange(e.target.value)}
                 className="input-field"
                 placeholder="Dr. Aris Thorne (Systems Architect), Elena Rostova (Hardware Specialist)"
+                style={isAuthorMissing ? redFieldStyle : undefined}
               />
-              <small style={{ color: "var(--text-muted)", fontSize: "11px" }}>
-                Comma-separated contributors with credentials. Minimum 2 required.
-              </small>
+              {isAuthorMissing ? (
+                <small style={{ color: "#f87171", fontSize: "11px", fontWeight: 600 }}>
+                  🚨 Blueprint E-E-A-T Requirement: Provide at least 2 real authors with credentials separated by comma.
+                </small>
+              ) : (
+                <small style={{ color: "var(--text-muted)", fontSize: "11px" }}>
+                  Comma-separated contributors with credentials. Minimum 2 required.
+                </small>
+              )}
             </div>
 
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
@@ -1148,7 +1479,7 @@ export function BlogEditorClient({ initialPost, slug }: Props) {
                   {/* View Live Article Link */}
                   {!isNew && (
                     <a
-                      href={`${FRONTEND_URL}/blog/${post.slug}`}
+                      href={`${FRONTEND_URL}/blog/${post.sector || post.categorySlug || "general"}/${post.slug}`}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="btn btn-secondary"
@@ -1238,7 +1569,7 @@ export function BlogEditorClient({ initialPost, slug }: Props) {
           {/* SERP Inspector */}
           <SeoInspector
             metadata={post.seo}
-            slug={`blog/${post.slug}`}
+            slug={`blog/${post.sector || post.categorySlug || "general"}/${post.slug}`}
             bodyText={post.body}
           />
         </div>

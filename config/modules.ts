@@ -18,10 +18,11 @@ import {
   Database,
   BarChart3,
   Network,
+  Home,
 } from "lucide-react";
 import { Role } from "../lib/types";
 
-export type ModuleGroup = "taxonomy" | "content" | "seo" | "system";
+export type ModuleGroup = "taxonomy" | "content" | "static" | "seo" | "system";
 
 export interface CMSModule {
   id: string;
@@ -38,8 +39,9 @@ export interface CMSModule {
 export const MODULE_GROUPS: Record<ModuleGroup, { label: string; order: number }> = {
   taxonomy: { label: "Taxonomy & Directory Hierarchy", order: 1 },
   content: { label: "Research & Content Publishing", order: 2 },
-  seo: { label: "SEO", order: 3 },
-  system: { label: "Platform & Governance", order: 4 },
+  static: { label: "Static Content", order: 3 },
+  seo: { label: "SEO", order: 4 },
+  system: { label: "Platform & Governance", order: 5 },
 };
 
 /**
@@ -147,7 +149,20 @@ export const CMS_MODULES: CMSModule[] = [
     status: "active",
   },
 
-  // --- 3. SEO ---
+  // --- 3. Static Content ---
+  {
+    id: "static_home",
+    label: "1. Home Page",
+    href: "/dashboard/static/home",
+    iconName: "Home",
+    group: "static",
+    badge: "Hero & Copy",
+    minRole: "editor",
+    description: "Manage homepage hero copy, lead paragraph, trust metrics, promises, and showcase",
+    status: "active",
+  },
+
+  // --- 4. SEO ---
   {
     id: "seo",
     label: "SEO Suite",
@@ -195,6 +210,7 @@ export const CMS_MODULES: CMSModule[] = [
 
 // Helper icon resolver
 export const ICON_MAP: Record<string, LucideIcon> = {
+  Home,
   LayoutDashboard,
   Layers,
   FileText,

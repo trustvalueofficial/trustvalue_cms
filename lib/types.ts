@@ -50,8 +50,14 @@ export interface BlogCategory {
   id: string;
   name: string;
   slug: string;
+  sectorSlug?: string;
   description?: string;
+  heroTitle?: string;
+  badge?: string;
+  seoTitle?: string;
+  seoDescription?: string;
   articleCount?: number;
+  updatedAt?: string;
 }
 
 export interface AttributeDef {
@@ -239,4 +245,107 @@ export interface GlobalSeoConfig {
   updatedAt: string;
   lastEditedBy?: string;
 }
+
+/* ----------------------------- ON-PAGE SEO & AEO BLUEPRINT V2 ----------------------------- */
+
+export type PageType = "blog" | "sector" | "category" | "brand" | "offering";
+
+export interface BlueprintCheckItem {
+  id: string;
+  name: string;
+  category: "head" | "text" | "struct" | "trust" | "media";
+  status: "pass" | "warn" | "fail";
+  message: string;
+  recommendation: string;
+  isCritical: boolean;
+}
+
+export interface AuditedPage {
+  id: string;
+  slug: string;
+  url: string;
+  title: string;
+  description: string;
+  type: PageType;
+  sectorSlug?: string;
+  sectorName?: string;
+  categorySlug?: string;
+  categoryName?: string;
+  brandSlug?: string;
+  brandName?: string;
+  status: "published" | "draft";
+  score: number; // 0 - 100
+  verdict: "Index it" | "Borderline" | "Needs Fix (noindex)";
+  charCountTitle: number;
+  pixelWidthTitle: number;
+  charCountDesc: number;
+  pixelWidthDesc: number;
+  missingItems: BlueprintCheckItem[];
+  warningItems: BlueprintCheckItem[];
+  passedItems: BlueprintCheckItem[];
+  jsonLdType: string;
+  jsonLdSnippet: string;
+  editUrl: string;
+  lastUpdated?: string;
+  internalLinksCount: number;
+  hasFaqs: boolean;
+  hasDirectAnswer: boolean;
+  hasTableSpecs: boolean;
+}
+
+export interface SeoAuditStats {
+  totalPages: number;
+  averageScore: number;
+  pagesWithMissingItems: number;
+  indexReadyPages: number;
+  borderlinePages: number;
+  needsFixPages: number;
+  byType: Record<PageType, number>;
+  bySector: Record<string, number>;
+}
+
+export interface HomePageContent {
+  hero: {
+    descriptor: string;
+    titlePrimary: string;
+    titleAccent: string;
+    lead: string;
+    searchPlaceholder: string;
+    tryChips: string[];
+    promises: string[];
+  };
+  ticker: {
+    stateLabel: string;
+    highlightNote: string;
+  };
+  statusCard: {
+    tagLabel: string;
+    title: string;
+    description: string;
+    targetReviews: number;
+    lockedReviews: number;
+    counts: {
+      articlesPublished: number;
+      brandsListed: number;
+      productsListed: number;
+      sectorsMapped: number;
+    };
+  };
+  simulator: {
+    title: string;
+    lead: string;
+    tag: string;
+    question: string;
+    hint: string;
+  };
+  seo: {
+    title: string;
+    description: string;
+    focusKeyword: string;
+  };
+  updatedAt?: string;
+  lastEditedBy?: string;
+}
+
+
 

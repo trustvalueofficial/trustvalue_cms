@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Save, Sparkles, Shield, Tag, Plus, Trash2, CheckCircle2 } from "lucide-react";
@@ -12,11 +12,40 @@ import { PublishBar } from "../../../../components/PublishBar";
 interface Props {
   initialSector: SectorConfig;
   isNew?: boolean;
+  highlightMissing?: boolean;
+  missingKeys?: string[];
 }
 
-export function SectorEditorClient({ initialSector, isNew = false }: Props) {
+export function SectorEditorClient({
+  initialSector,
+  isNew = false,
+  highlightMissing = false,
+  missingKeys = [],
+}: Props) {
   const router = useRouter();
   const [currentUser] = useState(() => getCurrentUser());
+  const [dismissNotice, setDismissNotice] = useState(false);
+  const [isHighlightActive, setIsHighlightActive] = useState(() => {
+    if (highlightMissing) return true;
+    if (typeof window !== "undefined") {
+      return new URLSearchParams(window.location.search).get("highlightMissing") === "true";
+    }
+    return false;
+  });
+
+  const activeMissingKeys = useMemo(() => {
+    const set = new Set<string>(missingKeys);
+    if (typeof window !== "undefined") {
+      const spMissing = new URLSearchParams(window.location.search).get("missing");
+      if (spMissing) {
+        spMissing.split(",").forEach((k) => set.add(k.trim()));
+      }
+    }
+    return set;
+  }, [missingKeys]);
+
+  const shouldHighlight = Boolean(isHighlightActive && !dismissNotice);
+
   const [sector, setSector] = useState<SectorConfig>(() => {
     const data = { ...initialSector };
     if (!data.seo) {
@@ -31,7 +60,50 @@ export function SectorEditorClient({ initialSector, isNew = false }: Props) {
     return data;
   });
   const [isSaving, setIsSaving] = useState(false);
-  const [activeTab, setActiveTab] = useState<"general" | "attributes" | "seo">("general");
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [activeTab, setActiveTab] = useState<"general" | "attributes" | "seo">(() => {
+    if (highlightMissing || (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("highlightMissing") === "true")) {
+      const spMissing = typeof window !== "undefined" ? (new URLSearchParams(window.location.search).get("missing") || "") : "";
+      if (spMissing.includes("title") || spMissing.includes("meta_desc") || spMissing.includes("keyword")) {
+        return "seo";
+      }
+    }
+    return "general";
+  });
+
+  // Dynamic missing flags for SEO Blueprint highlighting
+  const isNameMissing = shouldHighlight && (!sector.name?.trim() || activeMissingKeys.has("h1_single") || activeMissingKeys.has("primary_intent"));
+  const isSlugMissing = shouldHighlight && (!sector.slug?.trim() || activeMissingKeys.has("canonical"));
+  const isDescriptionMissing = shouldHighlight && (!sector.description?.trim() || sector.description.length < 50 || activeMissingKeys.has("direct_answer"));
+  const isWatchMissing = shouldHighlight && (!sector.watch?.trim() || activeMissingKeys.has("eeat_trust"));
+  const isSeoTitleMissing = shouldHighlight && (!sector.seo?.title?.trim() || (sector.seo?.title || "").length > 65 || activeMissingKeys.has("title_length") || activeMissingKeys.has("title_presence") || activeMissingKeys.has("title_short"));
+  const isSeoDescMissing = shouldHighlight && (!sector.seo?.description?.trim() || (sector.seo?.description || "").length < 50 || activeMissingKeys.has("meta_desc") || activeMissingKeys.has("meta_desc_short") || activeMissingKeys.has("meta_desc_length"));
+  const isFocusKeywordMissing = shouldHighlight && (!sector.seo?.focusKeyword?.trim());
+
+  const missingIssuesList = [
+    isNameMissing && "Sector Name (H1 Topic)",
+    isSlugMissing && "Sector URL Slug",
+    isDescriptionMissing && "Public Description / Direct Answer",
+    isWatchMissing && "Statutory Invariant Note / Warning (E-E-A-T)",
+    isSeoTitleMissing && "SEO Page Title (SERP Limit <= 60 chars)",
+    isSeoDescMissing && "Meta Description (120-160 chars)",
+    isFocusKeywordMissing && "Focus Keyword",
+  ].filter(Boolean) as string[];
+
+  const finalMissingIssues = missingIssuesList.length > 0
+    ? missingIssuesList
+    : shouldHighlight && activeMissingKeys.size > 0
+      ? Array.from(activeMissingKeys).map((k) => k.replace(/_/g, " ").toUpperCase())
+      : shouldHighlight
+        ? ["SEO Page Title & Meta Description"]
+        : [];
+
+  const redFieldStyle: React.CSSProperties = {
+    border: "2px solid #ef4444",
+    outline: "2px solid #ef4444",
+    boxShadow: "0 0 0 3px rgba(239, 68, 68, 0.25)",
+    backgroundColor: "rgba(239, 68, 68, 0.05)",
+  };
 
   // State for adding a new attribute
   const [newAttr, setNewAttr] = useState<AttributeDef>({
@@ -118,6 +190,29 @@ export function SectorEditorClient({ initialSector, isNew = false }: Props) {
     }, 600);
   };
 
+  const handleDeleteSector = async () => {
+    if (
+      !window.confirm(
+        `⚠️ Permanently delete sector "${sector.name}" (${sector.slug})?\n\nThis will remove the sector and its offerings file. This cannot be undone.`
+      )
+    )
+      return;
+    setIsDeleting(true);
+    try {
+      const res = await fetch(`/api/v1/sectors/${sector.slug}?force=true`, { method: "DELETE" });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        router.push("/dashboard/sectors");
+      } else {
+        alert(`Failed to delete: ${data.error || "Unknown error"}`);
+      }
+    } catch (err: any) {
+      alert(`Error: ${err.message}`);
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
       {/* Top Navigation */}
@@ -138,55 +233,146 @@ export function SectorEditorClient({ initialSector, isNew = false }: Props) {
           </div>
         </div>
 
-        {/* Tab Switcher */}
-        <div style={{ display: "flex", backgroundColor: "var(--bg-surface)", padding: "4px", borderRadius: "8px", border: "1px solid var(--border-subtle)" }}>
-          <button
-            onClick={() => setActiveTab("general")}
-            style={{
-              padding: "6px 14px",
-              fontSize: "13px",
-              fontWeight: 500,
-              borderRadius: "6px",
-              border: "none",
-              cursor: "pointer",
-              backgroundColor: activeTab === "general" ? "var(--accent-blue)" : "transparent",
-              color: activeTab === "general" ? "#fff" : "var(--text-secondary)",
-            }}
-          >
-            General Config
-          </button>
-          <button
-            onClick={() => setActiveTab("attributes")}
-            style={{
-              padding: "6px 14px",
-              fontSize: "13px",
-              fontWeight: 500,
-              borderRadius: "6px",
-              border: "none",
-              cursor: "pointer",
-              backgroundColor: activeTab === "attributes" ? "var(--accent-blue)" : "transparent",
-              color: activeTab === "attributes" ? "#fff" : "var(--text-secondary)",
-            }}
-          >
-            Auditing Attributes ({sector.attributes?.length || 0})
-          </button>
-          <button
-            onClick={() => setActiveTab("seo")}
-            style={{
-              padding: "6px 14px",
-              fontSize: "13px",
-              fontWeight: 500,
-              borderRadius: "6px",
-              border: "none",
-              cursor: "pointer",
-              backgroundColor: activeTab === "seo" ? "var(--accent-blue)" : "transparent",
-              color: activeTab === "seo" ? "#fff" : "var(--text-secondary)",
-            }}
-          >
-            SEO &amp; SERP Inspector
-          </button>
+        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+          {/* Tab Switcher */}
+          <div style={{ display: "flex", backgroundColor: "var(--bg-surface)", padding: "4px", borderRadius: "8px", border: "1px solid var(--border-subtle)", gap: "4px" }}>
+            <button
+              onClick={() => setActiveTab("general")}
+              style={{
+                padding: "6px 14px",
+                fontSize: "13px",
+                fontWeight: 500,
+                borderRadius: "6px",
+                border: "none",
+                cursor: "pointer",
+                backgroundColor: activeTab === "general" ? "var(--accent-blue)" : "transparent",
+                color: activeTab === "general" ? "#fff" : "var(--text-secondary)",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+              }}
+            >
+              <span>General Config</span>
+              {isHighlightActive && (isNameMissing || isSlugMissing || isDescriptionMissing || isWatchMissing) && (
+                <span style={{ backgroundColor: "#ef4444", color: "#fff", fontSize: "10px", fontWeight: 700, padding: "1px 6px", borderRadius: "99px" }}>
+                  Fix
+                </span>
+              )}
+            </button>
+            <button
+              onClick={() => setActiveTab("attributes")}
+              style={{
+                padding: "6px 14px",
+                fontSize: "13px",
+                fontWeight: 500,
+                borderRadius: "6px",
+                border: "none",
+                cursor: "pointer",
+                backgroundColor: activeTab === "attributes" ? "var(--accent-blue)" : "transparent",
+                color: activeTab === "attributes" ? "#fff" : "var(--text-secondary)",
+              }}
+            >
+              Auditing Attributes ({sector.attributes?.length || 0})
+            </button>
+            <button
+              onClick={() => setActiveTab("seo")}
+              style={{
+                padding: "6px 14px",
+                fontSize: "13px",
+                fontWeight: 500,
+                borderRadius: "6px",
+                border: "none",
+                cursor: "pointer",
+                backgroundColor: activeTab === "seo" ? "var(--accent-blue)" : "transparent",
+                color: activeTab === "seo" ? "#fff" : "var(--text-secondary)",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+              }}
+            >
+              <span>SEO &amp; SERP Inspector</span>
+              {isHighlightActive && (isSeoTitleMissing || isSeoDescMissing || isFocusKeywordMissing) && (
+                <span style={{ backgroundColor: "#ef4444", color: "#fff", fontSize: "10px", fontWeight: 700, padding: "1px 6px", borderRadius: "99px" }}>
+                  Fix
+                </span>
+              )}
+            </button>
+          </div>
+
+          {!isNew && (
+            <button
+              type="button"
+              onClick={handleDeleteSector}
+              disabled={isDeleting}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+                padding: "8px 14px",
+                borderRadius: "8px",
+                background: "rgba(239, 68, 68, 0.12)",
+                border: "1px solid rgba(239, 68, 68, 0.3)",
+                color: "#f87171",
+                fontSize: "13px",
+                fontWeight: 600,
+                cursor: isDeleting ? "wait" : "pointer",
+              }}
+              title="Permanently delete sector"
+            >
+              <Trash2 size={14} /> {isDeleting ? "Deleting..." : "Delete Sector"}
+            </button>
+          )}
         </div>
       </div>
+
+      {/* SEO Blueprint Audit Fix Banner */}
+      {shouldHighlight && finalMissingIssues.length > 0 && (
+        <div
+          style={{
+            backgroundColor: "rgba(239, 68, 68, 0.12)",
+            border: "2px solid #ef4444",
+            borderRadius: "10px",
+            padding: "14px 18px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "12px",
+            boxShadow: "0 4px 14px rgba(239, 68, 68, 0.15)",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "flex-start", gap: "10px" }}>
+            <span style={{ fontSize: "20px", lineHeight: 1 }}>🚨</span>
+            <div>
+              <div style={{ fontSize: "14px", fontWeight: 700, color: "#fca5a5" }}>
+                On-Page SEO Blueprint: {finalMissingIssues.length} Missing Element{finalMissingIssues.length > 1 ? "s" : ""} Highlighted in Red
+              </div>
+              <div style={{ fontSize: "12px", color: "#fecaca", marginTop: "2px" }}>
+                The fields with red borders below need attention to achieve an Index-Ready score:{" "}
+                <b>{finalMissingIssues.join(", ")}</b>
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setDismissNotice(true);
+              setIsHighlightActive(false);
+            }}
+            style={{
+              background: "rgba(239, 68, 68, 0.2)",
+              border: "1px solid rgba(239, 68, 68, 0.4)",
+              color: "#fecaca",
+              padding: "5px 10px",
+              borderRadius: "6px",
+              cursor: "pointer",
+              fontSize: "12px",
+              fontWeight: 600,
+            }}
+          >
+            Dismiss Alert ✕
+          </button>
+        </div>
+      )}
 
       {/* Tab 1: General Config */}
       {activeTab === "general" && (
@@ -195,8 +381,11 @@ export function SectorEditorClient({ initialSector, isNew = false }: Props) {
 
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px" }}>
             <div>
-              <label style={{ display: "block", fontSize: "12px", color: "var(--text-secondary)", marginBottom: "6px" }}>
-                Sector Name
+              <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: "12px", color: "var(--text-secondary)", marginBottom: "6px" }}>
+                <span>Sector Name</span>
+                {isNameMissing && (
+                  <span style={{ color: "#ef4444", fontSize: "11px", fontWeight: 700 }}>🚨 Missing / Needs Fix</span>
+                )}
               </label>
               <input
                 type="text"
@@ -204,6 +393,7 @@ export function SectorEditorClient({ initialSector, isNew = false }: Props) {
                 onChange={(e) => handleGeneralChange("name", e.target.value)}
                 placeholder="e.g. Fintech, Logistics, Pharmaceuticals..."
                 className="input-field"
+                style={isNameMissing ? redFieldStyle : {}}
               />
             </div>
             <div>
@@ -221,8 +411,11 @@ export function SectorEditorClient({ initialSector, isNew = false }: Props) {
 
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px" }}>
             <div>
-              <label style={{ display: "block", fontSize: "12px", color: "var(--text-secondary)", marginBottom: "6px" }}>
-                URL Route Slug (used in /{sector.slug})
+              <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: "12px", color: "var(--text-secondary)", marginBottom: "6px" }}>
+                <span>URL Route Slug (used in /{sector.slug})</span>
+                {isSlugMissing && (
+                  <span style={{ color: "#ef4444", fontSize: "11px", fontWeight: 700 }}>🚨 Missing</span>
+                )}
               </label>
               <input
                 type="text"
@@ -230,7 +423,7 @@ export function SectorEditorClient({ initialSector, isNew = false }: Props) {
                 disabled={!isNew}
                 onChange={(e) => handleGeneralChange("slug", e.target.value)}
                 className="input-field"
-                style={{ fontFamily: "monospace" }}
+                style={{ fontFamily: "monospace", ...(isSlugMissing ? redFieldStyle : {}) }}
               />
             </div>
 
@@ -251,21 +444,27 @@ export function SectorEditorClient({ initialSector, isNew = false }: Props) {
           </div>
 
           <div>
-            <label style={{ display: "block", fontSize: "12px", color: "var(--text-secondary)", marginBottom: "6px" }}>
-              Public Description (Lead Paragraph)
+            <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: "12px", color: "var(--text-secondary)", marginBottom: "6px" }}>
+              <span>Public Description (Lead Paragraph)</span>
+              {isDescriptionMissing && (
+                <span style={{ color: "#ef4444", fontSize: "11px", fontWeight: 700 }}>🚨 Missing / Needs Fix</span>
+              )}
             </label>
             <textarea
               rows={3}
               value={sector.description}
               onChange={(e) => handleGeneralChange("description", e.target.value)}
               className="input-field"
-              style={{ fontFamily: "inherit", resize: "vertical" }}
+              style={{ fontFamily: "inherit", resize: "vertical", ...(isDescriptionMissing ? redFieldStyle : {}) }}
             />
           </div>
 
           <div>
-            <label style={{ display: "block", fontSize: "12px", color: "var(--text-secondary)", marginBottom: "6px" }}>
-              Sector Invariant Note (Displayed as warning note on public site)
+            <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: "12px", color: "var(--text-secondary)", marginBottom: "6px" }}>
+              <span>Sector Invariant Note (Displayed as warning note on public site)</span>
+              {isWatchMissing && (
+                <span style={{ color: "#ef4444", fontSize: "11px", fontWeight: 700 }}>🚨 Missing</span>
+              )}
             </label>
             <input
               type="text"
@@ -273,6 +472,7 @@ export function SectorEditorClient({ initialSector, isNew = false }: Props) {
               onChange={(e) => handleGeneralChange("watch", e.target.value)}
               placeholder="e.g. Verify regulatory registration number before comparing plans..."
               className="input-field"
+              style={isWatchMissing ? redFieldStyle : {}}
             />
           </div>
         </div>
@@ -453,40 +653,51 @@ export function SectorEditorClient({ initialSector, isNew = false }: Props) {
             <h3 style={{ fontSize: "16px", fontWeight: 600 }}>Meta Information</h3>
 
             <div>
-              <label style={{ display: "block", fontSize: "12px", color: "var(--text-secondary)", marginBottom: "6px" }}>
-                SEO Page Title
+              <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: "12px", color: "var(--text-secondary)", marginBottom: "6px" }}>
+                <span>SEO Page Title</span>
+                {isSeoTitleMissing && (
+                  <span style={{ color: "#ef4444", fontSize: "11px", fontWeight: 700 }}>🚨 Missing / &gt; 65 Chars</span>
+                )}
               </label>
               <input
                 type="text"
                 value={sector.seo?.title || ""}
                 onChange={(e) => handleSeoChange("title", e.target.value)}
                 className="input-field"
+                style={isSeoTitleMissing ? redFieldStyle : {}}
               />
             </div>
 
             <div>
-              <label style={{ display: "block", fontSize: "12px", color: "var(--text-secondary)", marginBottom: "6px" }}>
-                Meta Description
+              <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: "12px", color: "var(--text-secondary)", marginBottom: "6px" }}>
+                <span>Meta Description</span>
+                {isSeoDescMissing && (
+                  <span style={{ color: "#ef4444", fontSize: "11px", fontWeight: 700 }}>🚨 Missing</span>
+                )}
               </label>
               <textarea
                 rows={3}
                 value={sector.seo?.description || ""}
                 onChange={(e) => handleSeoChange("description", e.target.value)}
                 className="input-field"
-                style={{ fontFamily: "inherit" }}
+                style={{ fontFamily: "inherit", ...(isSeoDescMissing ? redFieldStyle : {}) }}
               />
             </div>
 
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px" }}>
               <div>
-                <label style={{ display: "block", fontSize: "12px", color: "var(--text-secondary)", marginBottom: "6px" }}>
-                  Focus Keyword
+                <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: "12px", color: "var(--text-secondary)", marginBottom: "6px" }}>
+                  <span>Focus Keyword</span>
+                  {isFocusKeywordMissing && (
+                    <span style={{ color: "#ef4444", fontSize: "11px", fontWeight: 700 }}>🚨 Missing</span>
+                  )}
                 </label>
                 <input
                   type="text"
                   value={sector.seo?.focusKeyword || ""}
                   onChange={(e) => handleSeoChange("focusKeyword", e.target.value)}
                   className="input-field"
+                  style={isFocusKeywordMissing ? redFieldStyle : {}}
                 />
               </div>
 
