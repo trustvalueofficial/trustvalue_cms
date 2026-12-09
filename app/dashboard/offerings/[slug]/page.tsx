@@ -1,4 +1,4 @@
-import { getOfferingBySlug, listSectors, listProviders } from "../../../../lib/storage";
+import { getOfferingBySlug, listSectors, listProviders } from "../../../../lib/backend-cms";
 import { OfferingEditorClient } from "./OfferingEditorClient";
 
 type Props = {
@@ -17,9 +17,11 @@ export default async function OfferingEditorPage({ params, searchParams }: Props
   const highlightMissing = sp.highlightMissing === "true";
   const missingKeys = sp.missing ? sp.missing.split(",") : [];
 
-  const initialOffering = slug === "new" ? null : getOfferingBySlug(slug, sector);
-  const sectors = listSectors();
-  const providers = listProviders();
+  const [initialOffering, sectors, providers] = await Promise.all([
+    slug === "new" ? Promise.resolve(null) : getOfferingBySlug(slug, sector),
+    listSectors(),
+    listProviders(),
+  ]);
 
   return (
     <OfferingEditorClient

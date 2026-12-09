@@ -1,27 +1,34 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useState, useEffect } from "react";
-import { ExternalLink, ChevronRight, Sparkles, LayoutDashboard } from "lucide-react";
-import { getCurrentUser, setCurrentUser, DEMO_USERS } from "../lib/auth";
-import { CMSUser, Role } from "../lib/types";
+import { usePathname, useRouter } from "next/navigation";
+import { ExternalLink, ChevronRight, LayoutDashboard, LogOut } from "lucide-react";
+import { Role } from "../lib/types";
 import { FRONTEND_URL } from "../lib/config";
 import { CMS_MODULES, MODULE_GROUPS, ICON_MAP, hasModuleAccess, ModuleGroup } from "../config/modules";
 
-export function Sidebar() {
+interface SidebarSessionUser {
+  id: string;
+  email: string;
+  fullName: string;
+  role: string;
+}
+
+function mapBackendRoleToCmsRole(role: string): Role {
+  if (role === "super_admin" || role === "superadmin") return "superadmin";
+  if (role === "admin" || role === "content_manager") return "admin";
+  return "editor";
+}
+
+export function Sidebar({ sessionUser }: { sessionUser?: SidebarSessionUser }) {
   const pathname = usePathname();
-  const [user, setUser] = useState<CMSUser>(DEMO_USERS.superadmin);
+  const router = useRouter();
+  const mappedRole = mapBackendRoleToCmsRole(sessionUser?.role ?? "editor");
 
-  useEffect(() => {
-    setUser(getCurrentUser());
-  }, []);
-
-  const handleRoleChange = (role: Role) => {
-    const newUser = DEMO_USERS[role];
-    setUser(newUser);
-    setCurrentUser(newUser);
-    window.location.reload();
+  const handleLogout = async () => {
+    await fetch("/api/auth/logout", { method: "POST" }).catch(() => undefined);
+    router.push("/login");
+    router.refresh();
   };
 
   // Group modules based on MODULE_GROUPS
@@ -105,7 +112,7 @@ export function Sidebar() {
         {sortedGroups.map((grpKey) => {
           const groupMeta = MODULE_GROUPS[grpKey];
           const modulesInGroup = CMS_MODULES.filter(
-            (m) => m.group === grpKey && hasModuleAccess(m, user.role)
+            (m) => m.group === grpKey && hasModuleAccess(m, mappedRole)
           );
 
           if (modulesInGroup.length === 0) return null;
@@ -230,7 +237,7 @@ export function Sidebar() {
         </div>
       </nav>
 
-      {/* Role Switcher & Persona Card */}
+      {/* Authenticated User Card */}
       <div style={{
         marginTop: "auto",
         backgroundColor: "var(--bg-main)",
@@ -239,73 +246,43 @@ export function Sidebar() {
         padding: "12px",
       }}>
         <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "10px" }}>
-          <div style={{ fontSize: "20px" }}>{user.avatar}</div>
+          <div style={{ fontSize: "20px" }}>
+            {mappedRole === "superadmin" ? "👑" : mappedRole === "admin" ? "🛡️" : "✍️"}
+          </div>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: "13px", fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-              {user.name}
+              {sessionUser?.fullName ?? "Authenticated User"}
             </div>
             <div style={{
               fontSize: "11px",
-              color: user.role === "superadmin" ? "var(--accent-purple)" : user.role === "admin" ? "var(--accent-blue)" : "var(--text-secondary)",
+              color: mappedRole === "superadmin" ? "var(--accent-purple)" : mappedRole === "admin" ? "var(--accent-blue)" : "var(--text-secondary)",
               fontWeight: 600,
               textTransform: "uppercase"
             }}>
-              {user.role}
+              {sessionUser?.role ?? mappedRole}
             </div>
           </div>
         </div>
 
-        {/* Quick Role Tester Switcher */}
-        <div style={{ display: "flex", gap: "4px" }}>
-          <button
-            onClick={() => handleRoleChange("superadmin")}
-            title="Switch to Superadmin"
-            style={{
-              flex: 1,
-              padding: "5px",
-              borderRadius: "6px",
-              fontSize: "10.5px",
-              border: user.role === "superadmin" ? "1px solid var(--accent-purple)" : "1px solid var(--border-subtle)",
-              backgroundColor: user.role === "superadmin" ? "rgba(139,92,246,0.2)" : "transparent",
-              color: user.role === "superadmin" ? "#c084fc" : "var(--text-muted)",
-              cursor: "pointer",
-            }}
-          >
-            👑 Super
-          </button>
-          <button
-            onClick={() => handleRoleChange("admin")}
-            title="Switch to Admin"
-            style={{
-              flex: 1,
-              padding: "5px",
-              borderRadius: "6px",
-              fontSize: "10.5px",
-              border: user.role === "admin" ? "1px solid var(--accent-blue)" : "1px solid var(--border-subtle)",
-              backgroundColor: user.role === "admin" ? "rgba(59,130,246,0.2)" : "transparent",
-              color: user.role === "admin" ? "#60a5fa" : "var(--text-muted)",
-              cursor: "pointer",
-            }}
-          >
-            🛡️ Admin
-          </button>
-          <button
-            onClick={() => handleRoleChange("editor")}
-            title="Switch to Editor"
-            style={{
-              flex: 1,
-              padding: "5px",
-              borderRadius: "6px",
-              fontSize: "10.5px",
-              border: user.role === "editor" ? "1px solid var(--accent-emerald)" : "1px solid var(--border-subtle)",
-              backgroundColor: user.role === "editor" ? "rgba(16,185,129,0.2)" : "transparent",
-              color: user.role === "editor" ? "#34d399" : "var(--text-muted)",
-              cursor: "pointer",
-            }}
-          >
-            ✍️ Edit
-          </button>
-        </div>
+        <button
+          onClick={handleLogout}
+          style={{
+            width: "100%",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: "6px",
+            padding: "7px 10px",
+            borderRadius: "6px",
+            fontSize: "12px",
+            border: "1px solid var(--border-strong)",
+            backgroundColor: "transparent",
+            color: "var(--text-secondary)",
+            cursor: "pointer",
+          }}
+        >
+          <LogOut size={13} /> Sign Out
+        </button>
       </div>
     </aside>
   );

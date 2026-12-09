@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { addCategoryToSector, listSectorCategories } from "../../../../lib/storage";
+import { addCategoryToSector, listSectorCategories } from "../../../../lib/backend-cms";
 import { triggerFrontendRevalidation } from "../../../../lib/webhook";
 
 export async function GET() {
-  const categories = listSectorCategories();
+  const categories = await listSectorCategories();
   return NextResponse.json({
     data: categories,
     meta: {
@@ -21,27 +21,23 @@ export async function POST(req: NextRequest) {
     if (!sectorSlug || !name || !slug) {
       return NextResponse.json(
         { error: "sectorSlug, name, and slug are required" },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
     const cleanSlug = slug.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 
-    const success = addCategoryToSector(
-      sectorSlug,
-      {
-        slug: cleanSlug,
-        name,
-        parentCategorySlug: parentCategorySlug || undefined,
-        intro: intro || undefined,
-      },
-      "Admin"
-    );
+    const success = await addCategoryToSector(sectorSlug, {
+      slug: cleanSlug,
+      name,
+      parentCategorySlug: parentCategorySlug || undefined,
+      intro: intro || undefined,
+    });
 
     if (!success) {
       return NextResponse.json(
         { error: `Sector "${sectorSlug}" was not found.` },
-        { status: 404 }
+        { status: 404 },
       );
     }
 
@@ -54,12 +50,15 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       {
         success: true,
-        message: `Category "${name}" created under sector "${sectorSlug}".`,
+        message: `Category "${name}" created under sector "${sectorSlug}" in SQL.`,
         data: { sectorSlug, slug: cleanSlug, name, parentCategorySlug, intro },
       },
-      { status: 201 }
+      { status: 201 },
     );
-  } catch (e: any) {
-    return NextResponse.json({ error: e.message }, { status: 500 });
+  } catch (e: unknown) {
+    return NextResponse.json(
+      { error: e instanceof Error ? e.message : "Failed to create category" },
+      { status: 500 },
+    );
   }
 }

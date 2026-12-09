@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { listOfferings, saveOffering } from "../../../../lib/storage";
+import { listOfferings, saveOffering } from "../../../../lib/backend-cms";
 import { Offering } from "../../../../lib/types";
 import { triggerFrontendRevalidation } from "../../../../lib/webhook";
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const sector = searchParams.get("sector") || undefined;
-  const offerings = listOfferings(sector);
+  const offerings = await listOfferings(sector);
 
   return NextResponse.json({
     data: offerings,
@@ -25,7 +25,7 @@ export async function POST(req: NextRequest) {
     if (!body.name || !body.slug || !body.sector || !body.provider) {
       return NextResponse.json(
         { error: "Name, slug, sector, and provider are required fields." },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
@@ -45,23 +45,26 @@ export async function POST(req: NextRequest) {
       variants: body.variants || [],
     };
 
-    saveOffering(normalized, "Admin");
+    const saved = await saveOffering(normalized);
 
     await triggerFrontendRevalidation({
       entityType: "offering",
-      slug: `${normalized.sector}/${cleanSlug}`,
+      slug: `${saved.sector}/${cleanSlug}`,
       action: "create",
     });
 
     return NextResponse.json(
       {
         success: true,
-        message: `Plan offering "${normalized.name}" created under ${normalized.sector}.`,
-        data: normalized,
+        message: `Plan offering "${saved.name}" saved to SQL under ${saved.sector}.`,
+        data: saved,
       },
-      { status: 201 }
+      { status: 201 },
     );
-  } catch (e: any) {
-    return NextResponse.json({ error: e.message }, { status: 500 });
+  } catch (e: unknown) {
+    return NextResponse.json(
+      { error: e instanceof Error ? e.message : "Failed to save offering" },
+      { status: 500 },
+    );
   }
 }

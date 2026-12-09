@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { saveProvidersBatch } from "../../../../../lib/storage";
+import { saveProvidersBatch } from "../../../../../lib/backend-cms";
 import { Provider } from "../../../../../lib/types";
 import { triggerFrontendRevalidation } from "../../../../../lib/webhook";
 
@@ -21,7 +21,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const { successCount, errors } = saveProvidersBatch(rawProviders, "Bulk_Import_API");
+    const { successCount, errors } = await saveProvidersBatch(rawProviders);
 
     try {
       await triggerFrontendRevalidation({

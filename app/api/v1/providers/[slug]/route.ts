@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getProviderBySlug, saveProvider, deleteProvider, listOfferings } from "../../../../../lib/storage";
+import {
+  deleteProvider,
+  getProviderBySlug,
+  listOfferings,
+  saveProvider,
+} from "../../../../../lib/backend-cms";
 import { Provider } from "../../../../../lib/types";
 import { triggerFrontendRevalidation } from "../../../../../lib/webhook";
 
@@ -16,22 +21,18 @@ export async function OPTIONS() {
   });
 }
 
-export async function GET(req: NextRequest, { params }: Context) {
+export async function GET(_req: NextRequest, { params }: Context) {
   const { slug } = await params;
-  const provider = getProviderBySlug(slug);
+  const provider = await getProviderBySlug(slug);
 
   if (!provider) {
     return NextResponse.json(
       { error: `Provider brand "${slug}" not found.` },
-      {
-        status: 404,
-        headers: { "Access-Control-Allow-Origin": "*" },
-      }
+      { status: 404, headers: { "Access-Control-Allow-Origin": "*" } },
     );
   }
 
-  // Count active offerings linked to this provider
-  const allOfferings = listOfferings();
+  const allOfferings = await listOfferings();
   const linkedOfferings = allOfferings.filter((o) => o.provider === slug);
 
   return NextResponse.json(
@@ -53,7 +54,7 @@ export async function GET(req: NextRequest, { params }: Context) {
         "Access-Control-Allow-Origin": "*",
         "Cache-Control": "public, s-maxage=30, stale-while-revalidate=120",
       },
-    }
+    },
   );
 }
 
@@ -65,7 +66,7 @@ export async function PUT(req: NextRequest, { params }: Context) {
     if (!body.name) {
       return NextResponse.json(
         { error: "Provider brand name is required." },
-        { status: 400, headers: { "Access-Control-Allow-Origin": "*" } }
+        { status: 400, headers: { "Access-Control-Allow-Origin": "*" } },
       );
     }
 
@@ -76,14 +77,17 @@ export async function PUT(req: NextRequest, { params }: Context) {
       type: body.type?.trim() || "Brand",
       parentGroup: body.parentGroup?.trim() || undefined,
       website: body.website?.trim() || undefined,
-      sectors: body.sectors && Object.keys(body.sectors).length > 0 ? body.sectors : {
-        insurance: {
-          description: `Audited institutional profile for ${body.name}.`,
-        },
-      },
+      sectors:
+        body.sectors && Object.keys(body.sectors).length > 0
+          ? body.sectors
+          : {
+              insurance: {
+                description: `Audited institutional profile for ${body.name}.`,
+              },
+            },
     };
 
-    saveProvider(updated, "Admin");
+    const saved = await saveProvider(updated);
 
     await triggerFrontendRevalidation({
       entityType: "provider",
@@ -94,15 +98,15 @@ export async function PUT(req: NextRequest, { params }: Context) {
     return NextResponse.json(
       {
         success: true,
-        message: `Provider brand "${updated.name}" updated successfully.`,
-        data: updated,
+        message: `Provider brand "${saved.name}" updated in SQL successfully.`,
+        data: saved,
       },
-      { headers: { "Access-Control-Allow-Origin": "*" } }
+      { headers: { "Access-Control-Allow-Origin": "*" } },
     );
-  } catch (e: any) {
+  } catch (e: unknown) {
     return NextResponse.json(
-      { error: e.message || "Failed to update provider brand." },
-      { status: 500, headers: { "Access-Control-Allow-Origin": "*" } }
+      { error: e instanceof Error ? e.message : "Failed to update provider brand." },
+      { status: 500, headers: { "Access-Control-Allow-Origin": "*" } },
     );
   }
 }
@@ -110,8 +114,7 @@ export async function PUT(req: NextRequest, { params }: Context) {
 export async function DELETE(req: NextRequest, { params }: Context) {
   const { slug } = await params;
 
-  // Check if provider has active offerings
-  const allOfferings = listOfferings();
+  const allOfferings = await listOfferings();
   const linkedOfferings = allOfferings.filter((o) => o.provider === slug);
   const { searchParams } = new URL(req.url);
   const force = searchParams.get("force") === "true";
@@ -119,19 +122,18 @@ export async function DELETE(req: NextRequest, { params }: Context) {
   if (linkedOfferings.length > 0 && !force) {
     return NextResponse.json(
       {
-        error: `Cannot delete provider "${slug}" because it has ${linkedOfferings.length} linked active offering(s). Pass ?force=true to override or delete the offerings first.`,
+        error: `Cannot delete provider "${slug}" because it has ${linkedOfferings.length} linked active offering(s).`,
         linkedOfferingsCount: linkedOfferings.length,
       },
-      { status: 409, headers: { "Access-Control-Allow-Origin": "*" } }
+      { status: 409, headers: { "Access-Control-Allow-Origin": "*" } },
     );
   }
 
-  const deleted = deleteProvider(slug, "Admin");
-
+  const deleted = await deleteProvider(slug);
   if (!deleted) {
     return NextResponse.json(
       { error: `Provider brand "${slug}" not found or already deleted.` },
-      { status: 404, headers: { "Access-Control-Allow-Origin": "*" } }
+      { status: 404, headers: { "Access-Control-Allow-Origin": "*" } },
     );
   }
 
@@ -144,9 +146,8 @@ export async function DELETE(req: NextRequest, { params }: Context) {
   return NextResponse.json(
     {
       success: true,
-      message: `Provider brand "${slug}" permanently deleted from registry.`,
+      message: `Provider brand "${slug}" permanently deleted from SQL.`,
     },
-    { headers: { "Access-Control-Allow-Origin": "*" } }
+    { headers: { "Access-Control-Allow-Origin": "*" } },
   );
 }
-

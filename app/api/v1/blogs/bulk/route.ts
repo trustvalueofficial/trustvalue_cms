@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { saveBlogsBatch } from "../../../../../lib/storage";
+import { saveBlogsBatch } from "../../../../../lib/backend-cms";
 import { BlogPost } from "../../../../../lib/types";
 import { triggerFrontendRevalidation } from "../../../../../lib/webhook";
 
@@ -63,27 +63,24 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const count = saveBlogsBatch(validArticles, "Bulk_Import_API");
+    const result = await saveBlogsBatch(validArticles);
 
-    // Trigger frontend revalidation for the batch
     try {
       await triggerFrontendRevalidation({
         entityType: "blog",
         slug: "",
         action: "publish",
       });
-    } catch {
-      // Revalidation webhook failure is non-fatal to save
-    }
+    } catch {}
 
     return NextResponse.json(
       {
         success: true,
-        count,
-        errors,
+        count: result.successCount,
+        errors: [...errors, ...result.errors],
         totalSubmitted: rawArticles.length,
       },
-      { status: 200 }
+      { status: 200 },
     );
   } catch (e: any) {
     return NextResponse.json({ error: e.message }, { status: 500 });

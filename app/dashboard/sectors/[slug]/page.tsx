@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { getSectorBySlug } from "../../../../lib/storage";
+import { getSectorBySlug } from "../../../../lib/backend-cms";
 import { SectorConfig } from "../../../../lib/types";
 import { SectorEditorClient } from "./SectorEditorClient";
 
@@ -54,7 +54,7 @@ export default async function SectorEditorPage({ params, searchParams }: Props) 
     );
   }
 
-  const sector = getSectorBySlug(slug);
+  const sector = await getSectorBySlug(slug);
   if (!sector) notFound();
 
   return (

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { deleteCategoryFromSector, updateCategoryInSector } from "../../../../../lib/storage";
+import { deleteCategoryFromSector, updateCategoryInSector } from "../../../../../lib/backend-cms";
 import { triggerFrontendRevalidation } from "../../../../../lib/webhook";
 
 type Context = { params: Promise<{ slug: string }> };
@@ -11,18 +11,15 @@ export async function PUT(req: NextRequest, { params }: Context) {
     const { sectorSlug, name, intro } = body;
 
     if (!sectorSlug) {
-      return NextResponse.json(
-        { error: "sectorSlug is required." },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: "sectorSlug is required." }, { status: 400 });
     }
 
-    const updated = updateCategoryInSector(sectorSlug, categorySlug, { name, intro }, "Admin");
+    const updated = await updateCategoryInSector(sectorSlug, categorySlug, { name, intro });
 
     if (!updated) {
       return NextResponse.json(
         { error: `Category "${categorySlug}" not found in sector "${sectorSlug}".` },
-        { status: 404 }
+        { status: 404 },
       );
     }
 
@@ -36,8 +33,11 @@ export async function PUT(req: NextRequest, { params }: Context) {
       success: true,
       message: `Category "${categorySlug}" updated in sector "${sectorSlug}".`,
     });
-  } catch (e: any) {
-    return NextResponse.json({ error: e.message }, { status: 500 });
+  } catch (e: unknown) {
+    return NextResponse.json(
+      { error: e instanceof Error ? e.message : "Failed to update category" },
+      { status: 500 },
+    );
   }
 }
 
@@ -47,18 +47,15 @@ export async function DELETE(req: NextRequest, { params }: Context) {
   const sectorSlug = searchParams.get("sectorSlug");
 
   if (!sectorSlug) {
-    return NextResponse.json(
-      { error: "sectorSlug query param is required." },
-      { status: 400 }
-    );
+    return NextResponse.json({ error: "sectorSlug query param is required." }, { status: 400 });
   }
 
-  const deleted = deleteCategoryFromSector(sectorSlug, categorySlug, "Admin");
+  const deleted = await deleteCategoryFromSector(sectorSlug, categorySlug);
 
   if (!deleted) {
     return NextResponse.json(
       { error: `Category "${categorySlug}" not found in sector "${sectorSlug}".` },
-      { status: 404 }
+      { status: 404 },
     );
   }
 

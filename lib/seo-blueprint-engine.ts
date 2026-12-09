@@ -942,39 +942,37 @@ export function auditOffering(
   };
 }
 
-/**
- * Aggregates and audits all pages across the TrustValue architecture
- */
-export function auditAllSitePages(baseUrl = "https://trustvalue.ai"): {
+export function auditAllSitePagesFromData(
+  data: {
+    blogs: BlogPost[];
+    sectors: SectorConfig[];
+    categories: ResolvedCategory[];
+    providers: Provider[];
+    offerings: Offering[];
+  },
+  baseUrl = "https://trustvalue.ai",
+): {
   pages: AuditedPage[];
   stats: SeoAuditStats;
 } {
   const pages: AuditedPage[] = [];
 
-  // 1. Audit Blogs
-  const blogs = listBlogs();
-  for (const b of blogs) {
+  for (const b of data.blogs) {
     pages.push(auditBlog(b, baseUrl));
   }
 
-  // 2. Audit Sectors
-  const sectors = listSectors();
   const sectorMap = new Map<string, SectorConfig>();
-  for (const s of sectors) {
+  for (const s of data.sectors) {
     sectorMap.set(s.slug, s);
     pages.push(auditSector(s, baseUrl));
   }
 
-  // 3. Audit Sector Categories
-  const categories = listSectorCategories();
-  for (const c of categories) {
+  for (const c of data.categories) {
     pages.push(auditCategory(c, baseUrl));
   }
 
-  // 4. Audit Providers / Brands (per sector they operate in)
-  const providers = listProviders();
   const providerMap = new Map<string, Provider>();
-  for (const p of providers) {
+  for (const p of data.providers) {
     providerMap.set(p.slug, p);
     if (p.sectors) {
       for (const [secSlug] of Object.entries(p.sectors)) {
@@ -985,13 +983,10 @@ export function auditAllSitePages(baseUrl = "https://trustvalue.ai"): {
     }
   }
 
-  // 5. Audit Offerings
-  const offerings = listOfferings();
-  for (const o of offerings) {
+  for (const o of data.offerings) {
     pages.push(auditOffering(o, providerMap, baseUrl));
   }
 
-  // Compute Statistics
   let totalScore = 0;
   let pagesWithMissingItems = 0;
   let indexReadyPages = 0;
@@ -1011,36 +1006,45 @@ export function auditAllSitePages(baseUrl = "https://trustvalue.ai"): {
   for (const p of pages) {
     totalScore += p.score;
     byType[p.type] = (byType[p.type] || 0) + 1;
-
-    if (p.sectorSlug) {
-      bySector[p.sectorSlug] = (bySector[p.sectorSlug] || 0) + 1;
-    }
-
-    if (p.missingItems.length > 0) {
-      pagesWithMissingItems++;
-    }
-
-    if (p.verdict === "Index it") {
-      indexReadyPages++;
-    } else if (p.verdict === "Borderline") {
-      borderlinePages++;
-    } else {
-      needsFixPages++;
-    }
+    if (p.sectorSlug) bySector[p.sectorSlug] = (bySector[p.sectorSlug] || 0) + 1;
+    if (p.missingItems.length > 0) pagesWithMissingItems++;
+    if (p.verdict === "Index it") indexReadyPages++;
+    else if (p.verdict === "Borderline") borderlinePages++;
+    else needsFixPages++;
   }
 
   const averageScore = pages.length > 0 ? Math.round(totalScore / pages.length) : 0;
 
-  const stats: SeoAuditStats = {
-    totalPages: pages.length,
-    averageScore,
-    pagesWithMissingItems,
-    indexReadyPages,
-    borderlinePages,
-    needsFixPages,
-    byType,
-    bySector,
+  return {
+    pages,
+    stats: {
+      totalPages: pages.length,
+      averageScore,
+      pagesWithMissingItems,
+      indexReadyPages,
+      borderlinePages,
+      needsFixPages,
+      byType,
+      bySector,
+    },
   };
+}
 
-  return { pages, stats };
+/**
+ * Aggregates and audits all pages across the TrustValue architecture
+ */
+export function auditAllSitePages(baseUrl = "https://trustvalue.ai"): {
+  pages: AuditedPage[];
+  stats: SeoAuditStats;
+} {
+  return auditAllSitePagesFromData(
+    {
+      blogs: listBlogs(),
+      sectors: listSectors(),
+      categories: listSectorCategories(),
+      providers: listProviders(),
+      offerings: listOfferings(),
+    },
+    baseUrl,
+  );
 }

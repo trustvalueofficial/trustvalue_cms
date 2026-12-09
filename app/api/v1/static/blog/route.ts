@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getBlogPageContent, saveBlogPageContent } from "../../../../../lib/storage";
+import { getBlogPageContent, saveBlogPageContent } from "../../../../../lib/backend-cms";
 import { BlogPageContent } from "../../../../../lib/types";
 import { triggerFrontendRevalidation } from "../../../../../lib/webhook";
 
 export async function GET() {
-  const content = getBlogPageContent();
+  const content = await getBlogPageContent();
   return NextResponse.json({
     data: content,
     meta: {
@@ -24,7 +24,7 @@ export async function PUT(req: NextRequest) {
       );
     }
 
-    const saved = saveBlogPageContent(body, "Admin");
+    const saved = await saveBlogPageContent(body);
     if (!saved) {
       return NextResponse.json(
         { error: "Failed to persist blog page content" },

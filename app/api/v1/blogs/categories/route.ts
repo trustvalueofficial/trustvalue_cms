@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { listBlogCategories, saveBlogCategory } from "../../../../../lib/storage";
+import { listBlogCategories, saveBlogCategory } from "../../../../../lib/backend-cms";
 import { triggerFrontendRevalidation } from "../../../../../lib/webhook";
 import type { BlogCategory } from "../../../../../lib/types";
 
@@ -16,7 +16,7 @@ export async function OPTIONS() {
 
 export async function GET() {
   try {
-    const categories = listBlogCategories();
+    const categories = await listBlogCategories();
     return NextResponse.json({
       ok: true,
       data: categories,
@@ -25,10 +25,10 @@ export async function GET() {
         timestamp: new Date().toISOString(),
       },
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     return NextResponse.json(
-      { ok: false, error: error.message || "Failed to load blog categories" },
-      { status: 500 }
+      { ok: false, error: error instanceof Error ? error.message : "Failed to load blog categories" },
+      { status: 500 },
     );
   }
 }
@@ -36,23 +36,15 @@ export async function GET() {
 export async function PUT(req: NextRequest) {
   try {
     const body: BlogCategory = await req.json();
-
     if (!body || !body.slug || !body.name) {
       return NextResponse.json(
         { ok: false, error: "Missing required category fields (name, slug)." },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
-    const success = saveBlogCategory(body, "Admin");
-    if (!success) {
-      return NextResponse.json(
-        { ok: false, error: "Failed to persist category to storage." },
-        { status: 500 }
-      );
-    }
+    await saveBlogCategory(body);
 
-    // Trigger frontend revalidation
     try {
       await triggerFrontendRevalidation({
         entityType: "blog",
@@ -61,16 +53,16 @@ export async function PUT(req: NextRequest) {
       });
     } catch {}
 
-    const updated = listBlogCategories();
+    const updated = await listBlogCategories();
     return NextResponse.json({
       ok: true,
-      message: `Category "${body.name}" updated successfully.`,
+      message: `Category "${body.name}" updated in SQL successfully.`,
       data: updated,
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     return NextResponse.json(
-      { ok: false, error: error.message || "Failed to update category" },
-      { status: 500 }
+      { ok: false, error: error instanceof Error ? error.message : "Failed to update category" },
+      { status: 500 },
     );
   }
 }

@@ -11,12 +11,15 @@ import {
   Clock,
   CheckCircle2,
 } from "lucide-react";
-import { listSectors, listBlogs, listAuditLogs } from "../../lib/storage";
+import { listSectors, listBlogs, listAuditLogs } from "../../lib/backend-cms";
 
-export default function DashboardOverviewPage() {
-  const sectors = listSectors();
-  const blogs = listBlogs();
-  const auditLogs = listAuditLogs().slice(0, 5);
+export default async function DashboardOverviewPage() {
+  const [sectors, blogs, allAudits] = await Promise.all([
+    listSectors(),
+    listBlogs(),
+    listAuditLogs(),
+  ]);
+  const auditLogs = allAudits.slice(0, 5);
 
   const publishedBlogs = blogs.filter((b) => b.status === "published");
   const draftBlogs = blogs.filter((b) => b.status === "draft" || b.status === "in_review");
