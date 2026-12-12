@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { listBlogs, saveBlog } from "../../../../lib/backend-cms";
+import { getBlogBySlug, listBlogs, saveBlog } from "../../../../lib/backend-cms";
 import { BlogPost } from "../../../../lib/types";
 import { triggerFrontendRevalidation } from "../../../../lib/webhook";
 
@@ -92,6 +92,16 @@ export async function POST(req: NextRequest) {
     const body: BlogPost = await req.json();
     if (!body.slug || !body.title) {
       return NextResponse.json({ error: "Slug and title are required" }, { status: 400 });
+    }
+
+    const existing = await getBlogBySlug(body.slug);
+    if (existing) {
+      return NextResponse.json(
+        {
+          error: `An article with URL slug "${existing.slug}" already exists. Choose a unique slug instead of overwriting it.`,
+        },
+        { status: 409 },
+      );
     }
 
     const saved = await saveBlog(body);
