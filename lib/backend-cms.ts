@@ -400,9 +400,11 @@ export async function listBlogCategories(): Promise<BlogCategory[]> {
   const endpoint = token
     ? "/api/v1/cms/blog-categories"
     : "/api/v1/public/blog-categories";
-  const res = await callBackend<SqlBlogCategoryRow[]>(endpoint, { method: "GET" }, token);
+  const [res, blogs] = await Promise.all([
+    callBackend<SqlBlogCategoryRow[]>(endpoint, { method: "GET" }, token),
+    listBlogs(),
+  ]);
   if (!res.body.success || !Array.isArray(res.body.data)) return [];
-  const blogs = await listBlogs();
   return res.body.data.map((c) => ({
     id: c.id || c.slug,
     slug: c.slug,
