@@ -2,6 +2,7 @@
 
 import { useState, useMemo } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   Plus,
   Search,
@@ -35,6 +36,7 @@ interface Props {
 type StatusTab = "all" | "published" | "scheduled" | "draft";
 
 export function BlogsClient({ initialBlogs }: Props) {
+  const router = useRouter();
   const [blogs, setBlogs] = useState<BlogPost[]>(initialBlogs);
   const [query, setQuery] = useState("");
   const [selectedSector, setSelectedSector] = useState("all");
@@ -43,13 +45,23 @@ export function BlogsClient({ initialBlogs }: Props) {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(25);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkNotice, setBulkNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
+  const availableSectors = useMemo(() => {
+    const base = new Set(["insurance", "real-estate", "healthcare", "banking", "investments", "universal", "general"]);
+    for (const b of blogs) {
+      if (b.sector) base.add(b.sector);
+    }
+    return [...base].sort();
+  }, [blogs]);
 
   // Status counts
   const counts = useMemo(() => {
     const all = blogs.length;
     const published = blogs.filter((b) => b.status === "published").length;
     const scheduled = blogs.filter((b) => b.status === "scheduled").length;
-    const drafts = blogs.filter((b) => b.status === "draft").length;
+    const drafts = blogs.filter((b) => b.status === "draft" || b.status === "in_review").length;
     return { all, published, scheduled, drafts };
   }, [blogs]);
 
@@ -123,8 +135,11 @@ export function BlogsClient({ initialBlogs }: Props) {
     setSelectedIds(next);
   };
 
+  const allPageSelected =
+    paginatedBlogs.length > 0 && paginatedBlogs.every((b) => selectedIds.has(b.slug));
+
   const toggleSelectAll = () => {
-    if (selectedIds.size === paginatedBlogs.length) {
+    if (allPageSelected) {
       setSelectedIds(new Set());
     } else {
       setSelectedIds(new Set(paginatedBlogs.map((b) => b.slug)));
@@ -133,25 +148,108 @@ export function BlogsClient({ initialBlogs }: Props) {
 
   const clearSelection = () => setSelectedIds(new Set());
 
-  const handleBulkDelete = () => {
-    if (selectedIds.size === 0) return;
-    if (confirm(`Permanently delete ${selectedIds.size} selected article(s)?`)) {
-      // In production: call DELETE API for each
-      alert(`Deleted ${selectedIds.size} articles (simulated)`);
-      clearSelection();
+  const handleBulkDelete = async () => {
+    if (selectedIds.size === 0 || bulkBusy) return;
+    if (!confirm(`Permanently delete ${selectedIds.size} selected article(s)?`)) return;
+
+    setBulkBusy(true);
+    setBulkNotice(null);
+    const targets = [...selectedIds];
+    const deletedSlugs = new Set<string>();
+    const failed: string[] = [];
+
+    for (let i = 0; i < targets.length; i += 4) {
+      const chunk = targets.slice(i, i + 4);
+      const results = await Promise.allSettled(
+        chunk.map(async (slug) => {
+          const res = await fetch(`/api/v1/blogs/${slug}`, { method: "DELETE" });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return slug;
+        }),
+      );
+      results.forEach((r, idx) => {
+        if (r.status === "fulfilled") deletedSlugs.add(r.value);
+        else failed.push(chunk[idx]);
+      });
     }
+
+    if (deletedSlugs.size > 0) {
+      setBlogs((prev) => prev.filter((b) => !deletedSlugs.has(b.slug)));
+      clearSelection();
+      router.refresh();
+    }
+
+    setBulkNotice(
+      failed.length === 0
+        ? { type: "success", text: `Deleted ${deletedSlugs.size} article(s) from SQL.` }
+        : {
+            type: "error",
+            text: `Deleted ${deletedSlugs.size} article(s); ${failed.length} failed.`,
+          },
+    );
+    setBulkBusy(false);
   };
 
-  const handleBulkPublish = () => {
-    if (selectedIds.size === 0) return;
-    if (
-      confirm(
-        `Publish ${selectedIds.size} scheduled article(s) immediately to live site?`
-      )
-    ) {
-      alert(`Published ${selectedIds.size} articles (simulated)`);
-      clearSelection();
+  const handleBulkStatusChange = async (targetStatus: "published" | "draft") => {
+    if (selectedIds.size === 0 || bulkBusy) return;
+    const actionLabel = targetStatus === "published" ? "Publish" : "Move to Draft";
+    if (!confirm(`${actionLabel} ${selectedIds.size} selected article(s)?`)) return;
+
+    setBulkBusy(true);
+    setBulkNotice(null);
+    const targetBlogs = blogs.filter((b) => selectedIds.has(b.slug));
+    const updatedMap = new Map<string, BlogPost>();
+    const failed: string[] = [];
+
+    for (let i = 0; i < targetBlogs.length; i += 4) {
+      const chunk = targetBlogs.slice(i, i + 4);
+      const results = await Promise.allSettled(
+        chunk.map(async (blog) => {
+          const nextBlog: BlogPost = {
+            ...blog,
+            status: targetStatus,
+            publishedAt:
+              targetStatus === "published"
+                ? blog.publishedAt || new Date().toISOString()
+                : blog.publishedAt,
+            updatedAt: new Date().toISOString(),
+          };
+          const res = await fetch(`/api/v1/blogs/${blog.slug}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(nextBlog),
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return nextBlog;
+        }),
+      );
+      results.forEach((r, idx) => {
+        if (r.status === "fulfilled") updatedMap.set(r.value.slug, r.value);
+        else failed.push(chunk[idx].slug);
+      });
     }
+
+    if (updatedMap.size > 0) {
+      setBlogs((prev) => prev.map((b) => updatedMap.get(b.slug) ?? b));
+      clearSelection();
+      router.refresh();
+    }
+
+    setBulkNotice(
+      failed.length === 0
+        ? {
+            type: "success",
+            text:
+              targetStatus === "published"
+                ? `Published ${updatedMap.size} article(s) to SQL and synced frontend.`
+                : `Moved ${updatedMap.size} article(s) to Draft.`,
+          }
+        : {
+            type: "error",
+            text: `Updated ${updatedMap.size} article(s); ${failed.length} failed.`,
+          },
+    );
+    setBulkBusy(false);
   };
 
   const formatRelativeTime = (dateStr: string) => {
@@ -425,11 +523,24 @@ export function BlogsClient({ initialBlogs }: Props) {
             style={{ width: "180px" }}
           >
             <option value="all">All Sectors</option>
-            <option value="insurance">Insurance</option>
-            <option value="real-estate">Real Estate</option>
-            <option value="healthcare">Healthcare</option>
-            <option value="banking">Banking</option>
-            <option value="investments">Investments</option>
+            {availableSectors.map((sec) => (
+              <option key={sec} value={sec}>
+                {sec}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={statusTab}
+            onChange={(e) => { setStatusTab(e.target.value as StatusTab); setPage(1); }}
+            className="input-field"
+            style={{ width: "160px" }}
+            aria-label="Filter by status"
+          >
+            <option value="all">All Status ({counts.all})</option>
+            <option value="published">Published ({counts.published})</option>
+            <option value="draft">Drafts ({counts.drafts})</option>
+            <option value="scheduled">Scheduled ({counts.scheduled})</option>
           </select>
 
           <div className="per-page-selector">
@@ -449,26 +560,99 @@ export function BlogsClient({ initialBlogs }: Props) {
         </div>
       </div>
 
+      {bulkNotice && (
+        <div
+          style={{
+            padding: "10px 14px",
+            borderRadius: "8px",
+            backgroundColor:
+              bulkNotice.type === "success"
+                ? "rgba(16, 185, 129, 0.12)"
+                : "rgba(244, 63, 94, 0.12)",
+            border:
+              bulkNotice.type === "success"
+                ? "1px solid rgba(16, 185, 129, 0.35)"
+                : "1px solid rgba(244, 63, 94, 0.35)",
+            color: bulkNotice.type === "success" ? "#6ee7b7" : "#fda4af",
+            fontSize: "13px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          <span>{bulkNotice.text}</span>
+          <button
+            type="button"
+            onClick={() => setBulkNotice(null)}
+            style={{
+              backgroundColor: "transparent",
+              color: "inherit",
+              border: "none",
+              cursor: "pointer",
+              fontWeight: 700,
+            }}
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
       {/* Bulk Actions Toolbar */}
       {selectedIds.size > 0 && (
         <div className="bulk-toolbar visible">
           <span className="count">{selectedIds.size} selected</span>
           <button
+            type="button"
             className="btn btn-sm btn-secondary"
+            disabled={bulkBusy}
             onClick={clearSelection}
           >
             <X size={13} /> Clear
           </button>
-          {statusTab === "scheduled" && (
-            <button
-              className="btn btn-sm btn-success"
-              onClick={handleBulkPublish}
-            >
-              <CheckCircle2 size={13} /> Publish Selected Now
-            </button>
-          )}
           <button
+            type="button"
+            disabled={bulkBusy}
+            onClick={() => handleBulkStatusChange("published")}
+            style={{
+              padding: "6px 14px",
+              borderRadius: "6px",
+              fontSize: "13px",
+              fontWeight: 700,
+              backgroundColor: "#059669",
+              color: "#ffffff",
+              border: "1px solid #10b981",
+              cursor: bulkBusy ? "wait" : "pointer",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "6px",
+            }}
+          >
+            <Globe size={13} /> {bulkBusy ? "Publishing..." : `Publish (${selectedIds.size})`}
+          </button>
+          <button
+            type="button"
+            disabled={bulkBusy}
+            onClick={() => handleBulkStatusChange("draft")}
+            style={{
+              padding: "6px 14px",
+              borderRadius: "6px",
+              fontSize: "13px",
+              fontWeight: 600,
+              backgroundColor: "rgba(245, 158, 11, 0.16)",
+              color: "#fbbf24",
+              border: "1px solid rgba(245, 158, 11, 0.4)",
+              cursor: bulkBusy ? "wait" : "pointer",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "6px",
+            }}
+          >
+            <EyeOff size={13} /> Move to Draft ({selectedIds.size})
+          </button>
+          <button
+            type="button"
             className="btn btn-sm btn-outline-danger"
+            disabled={bulkBusy}
             onClick={handleBulkDelete}
           >
             <Trash2 size={13} /> Delete ({selectedIds.size})
@@ -484,10 +668,7 @@ export function BlogsClient({ initialBlogs }: Props) {
               <th className="col-check">
                 <input
                   type="checkbox"
-                  checked={
-                    paginatedBlogs.length > 0 &&
-                    selectedIds.size === paginatedBlogs.length
-                  }
+                  checked={allPageSelected}
                   onChange={toggleSelectAll}
                 />
               </th>
