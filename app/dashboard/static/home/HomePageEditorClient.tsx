@@ -102,7 +102,7 @@ export function HomePageEditorClient({ initialContent }: Props) {
       });
 
       const json = await res.json();
-      if (!res.ok || !json.ok) {
+      if (!res.ok || !(json.success ?? json.ok)) {
         throw new Error(json.error || "Failed to save homepage static content.");
       }
 

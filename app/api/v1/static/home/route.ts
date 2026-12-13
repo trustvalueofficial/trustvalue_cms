@@ -5,12 +5,19 @@ import { triggerFrontendRevalidation } from "../../../../../lib/webhook";
 
 export async function GET() {
   const content = await getHomePageContent();
-  return NextResponse.json({
-    data: content,
-    meta: {
-      timestamp: new Date().toISOString(),
+  return NextResponse.json(
+    {
+      data: content,
+      meta: {
+        timestamp: new Date().toISOString(),
+      },
     },
-  });
+    {
+      headers: {
+        "Cache-Control": "public, s-maxage=60, stale-while-revalidate=300",
+      },
+    },
+  );
 }
 
 export async function PUT(req: NextRequest) {
