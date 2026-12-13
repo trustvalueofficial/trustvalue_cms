@@ -8,6 +8,7 @@ import {
   Database,
   GitMerge,
   KeyRound,
+  Layers,
   Lock,
   Search,
   Shield,
@@ -17,6 +18,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { BlogPreviewModal } from "./BlogPreviewModal";
+import { ContributorGroupCard } from "./ContributorGroupCard";
 import { IntakeBlogCard } from "./IntakeBlogCard";
 import { MergeBlogsModal } from "./MergeBlogsModal";
 import { PasscodeModal } from "./PasscodeModal";
@@ -34,6 +36,13 @@ interface IntakeClientProps {
   defaultWorkspaceId?: string;
 }
 
+interface ContributorGroup {
+  key: string;
+  userName: string;
+  userRole: ContributorRole;
+  blogs: MasterAgentBlog[];
+}
+
 const REJECTED_STORAGE_KEY = "tv_cms_intake_rejected_v1";
 const IMPORTED_STORAGE_KEY = "tv_cms_intake_imported_v1";
 
@@ -48,6 +57,8 @@ export function IntakeClient({
   const [isUnlocked, setIsUnlocked] = useState(false);
   const [isPasscodeOpen, setIsPasscodeOpen] = useState(true);
 
+  const [viewMode, setViewMode] = useState<"grouped" | "flat">("grouped");
+  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
   const [roleFilter, setRoleFilter] = useState<"all" | ContributorRole>("all");
   const [selectedAuthor, setSelectedAuthor] = useState<string>("all");
   const [queueFilter, setQueueFilter] = useState<"waiting" | "all" | "taken" | "rejected">("waiting");
@@ -163,6 +174,27 @@ export function IntakeClient({
     });
   }, [blogs, roleFilter, selectedAuthor, queueFilter, searchQuery, rejectedIds, importedMap, existingSlugSet]);
 
+  const groupedContributors = useMemo<ContributorGroup[]>(() => {
+    const map = new Map<string, ContributorGroup>();
+    for (const b of filteredBlogs) {
+      const key = `${b.authorRole}::${b.authorName.toLowerCase()}`;
+      const existing = map.get(key);
+      if (existing) {
+        existing.blogs.push(b);
+      } else {
+        map.set(key, {
+          key,
+          userName: b.authorName,
+          userRole: b.authorRole,
+          blogs: [b],
+        });
+      }
+    }
+    return [...map.values()].sort(
+      (a, b) => b.blogs.length - a.blogs.length || a.userName.localeCompare(b.userName),
+    );
+  }, [filteredBlogs]);
+
   const allFilteredSelected =
     filteredBlogs.length > 0 && filteredBlogs.every((b) => selectedIds.has(b.id));
 
@@ -180,6 +212,17 @@ export function IntakeClient({
     });
   };
 
+  const handleSelectUserBlogs = (groupBlogs: MasterAgentBlog[], selectAll: boolean) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      for (const b of groupBlogs) {
+        if (selectAll) next.add(b.id);
+        else next.delete(b.id);
+      }
+      return next;
+    });
+  };
+
   const handleSelectAllFiltered = () => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
@@ -188,6 +231,15 @@ export function IntakeClient({
       } else {
         for (const b of filteredBlogs) next.add(b.id);
       }
+      return next;
+    });
+  };
+
+  const handleToggleExpandGroup = (key: string) => {
+    setExpandedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
       return next;
     });
   };
@@ -268,6 +320,47 @@ export function IntakeClient({
     } finally {
       setBusyId(null);
     }
+  };
+
+  const handleTakeAllForUser = async (targets: MasterAgentBlog[], userName: string) => {
+    if (targets.length === 0) return;
+    setBulkBusy(true);
+    setNotice(null);
+    try {
+      const items = await takeBlogsToDb(targets, "published");
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        for (const t of targets) next.delete(t.id);
+        return next;
+      });
+      setNotice({
+        type: "success",
+        text: `Took all ${items.length} blog(s) from ${userName} into SQL DB. Reflected in CMS & Frontend.`,
+      });
+    } catch (err) {
+      setNotice({
+        type: "error",
+        text: err instanceof Error ? err.message : `Failed to take blogs from ${userName}`,
+      });
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const handleRejectAllForUser = (targets: MasterAgentBlog[], userName: string) => {
+    if (targets.length === 0) return;
+    const next = new Set(rejectedIds);
+    for (const b of targets) next.add(b.id);
+    persistRejected(next);
+    setSelectedIds((prev) => {
+      const copy = new Set(prev);
+      for (const b of targets) copy.delete(b.id);
+      return copy;
+    });
+    setNotice({
+      type: "success",
+      text: `Rejected ${targets.length} blog(s) from ${userName}.`,
+    });
   };
 
   const handleTakeSelectedUp = async () => {
@@ -353,10 +446,10 @@ export function IntakeClient({
             <Database size={13} /> Super Admin Staging Gate
           </div>
           <h2 style={{ fontSize: "21px", fontWeight: 700, color: "var(--text-primary)", marginTop: "4px" }}>
-            MasterAgents Blog Intake Queue
+            MasterAgents Contributors &amp; Blog Intake
           </h2>
           <p style={{ fontSize: "13px", color: "var(--text-secondary)", marginTop: "4px" }}>
-            Articles loaded from MasterAgents stay here waiting until you click <strong>Take This Up</strong>, <strong>Merge</strong>, or <strong>Reject</strong>.
+            View contributors with blog counts, click <strong>Take All Blogs</strong> for a user/admin at once, or expand to pick, merge, or reject individual articles.
           </p>
         </div>
 
@@ -452,7 +545,7 @@ export function IntakeClient({
             Passcode Required to Fetch MasterAgents Blogs
           </h3>
           <p style={{ fontSize: "13px", color: "var(--text-muted)", maxWidth: "460px" }}>
-            Enter your passcode to load articles from <code>masteragents.cloud.run/api/admin/blogs</code> into this staging queue.
+            Enter your passcode to load contributors and articles from <code>masteragents.cloud.run</code> into this staging queue.
           </p>
           <button
             type="button"
@@ -476,7 +569,7 @@ export function IntakeClient({
         </div>
       ) : (
         <>
-          {/* Filters Panel: Role (All / Admins / Users) + Contributor Pills with Blog Counts */}
+          {/* Filters Panel */}
           <div className="card" style={{ padding: "18px 20px", display: "flex", flexDirection: "column", gap: "14px" }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", flexWrap: "wrap" }}>
               {/* Role Filter Buttons */}
@@ -530,8 +623,48 @@ export function IntakeClient({
                 })}
               </div>
 
-              {/* Queue State Filter Tabs */}
-              <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+              {/* View Mode + Queue Filter */}
+              <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                <div style={{ display: "inline-flex", borderRadius: "8px", overflow: "hidden", border: "1px solid var(--border-subtle)" }}>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode("grouped")}
+                    style={{
+                      padding: "6px 12px",
+                      fontSize: "12px",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                      backgroundColor: viewMode === "grouped" ? "rgba(59, 130, 246, 0.22)" : "transparent",
+                      color: viewMode === "grouped" ? "#93c5fd" : "var(--text-muted)",
+                      border: "none",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "5px",
+                    }}
+                  >
+                    <Users size={12} /> By User / Admin ({groupedContributors.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode("flat")}
+                    style={{
+                      padding: "6px 12px",
+                      fontSize: "12px",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                      backgroundColor: viewMode === "flat" ? "rgba(59, 130, 246, 0.22)" : "transparent",
+                      color: viewMode === "flat" ? "#93c5fd" : "var(--text-muted)",
+                      border: "none",
+                      borderLeft: "1px solid var(--border-subtle)",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "5px",
+                    }}
+                  >
+                    <Layers size={12} /> All Blogs ({filteredBlogs.length})
+                  </button>
+                </div>
+
                 {(
                   [
                     { key: "waiting", label: "Waiting", count: queueCounts.waiting, color: "#fbbf24" },
@@ -564,83 +697,78 @@ export function IntakeClient({
               </div>
             </div>
 
-            {/* Contributor Pills (User / Admin name + blog count beside name) */}
+            {/* Quick Contributor Filter Chips */}
             {contributors.length > 0 && (
-              <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-                <div style={{ fontSize: "11px", fontWeight: 700, textTransform: "uppercase", color: "var(--text-muted)", letterSpacing: "0.5px" }}>
-                  Filter by Contributor (Blog count shown beside name)
-                </div>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedAuthor("all")}
-                    style={{
-                      padding: "6px 12px",
-                      borderRadius: "99px",
-                      fontSize: "12px",
-                      fontWeight: 600,
-                      cursor: "pointer",
-                      backgroundColor:
-                        selectedAuthor === "all" ? "rgba(59, 130, 246, 0.22)" : "rgba(15, 23, 42, 0.7)",
-                      color: selectedAuthor === "all" ? "#93c5fd" : "var(--text-secondary)",
-                      border:
-                        selectedAuthor === "all"
-                          ? "1px solid #3b82f6"
-                          : "1px solid var(--border-subtle)",
-                    }}
-                  >
-                    All Contributors ({roleFilter === "all" ? roleCounts.all : roleFilter === "admin" ? roleCounts.admins : roleCounts.users})
-                  </button>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                <button
+                  type="button"
+                  onClick={() => setSelectedAuthor("all")}
+                  style={{
+                    padding: "5px 12px",
+                    borderRadius: "99px",
+                    fontSize: "12px",
+                    fontWeight: 600,
+                    cursor: "pointer",
+                    backgroundColor:
+                      selectedAuthor === "all" ? "rgba(59, 130, 246, 0.22)" : "rgba(15, 23, 42, 0.7)",
+                    color: selectedAuthor === "all" ? "#93c5fd" : "var(--text-secondary)",
+                    border:
+                      selectedAuthor === "all"
+                        ? "1px solid #3b82f6"
+                        : "1px solid var(--border-subtle)",
+                  }}
+                >
+                  All Contributors ({roleFilter === "all" ? roleCounts.all : roleFilter === "admin" ? roleCounts.admins : roleCounts.users})
+                </button>
 
-                  {contributors.map((c) => {
-                    const active = selectedAuthor.toLowerCase() === c.userName.toLowerCase();
-                    return (
-                      <button
-                        key={`${c.userRole}-${c.userName}`}
-                        type="button"
-                        onClick={() => setSelectedAuthor(active ? "all" : c.userName)}
+                {contributors.map((c) => {
+                  const active = selectedAuthor.toLowerCase() === c.userName.toLowerCase();
+                  return (
+                    <button
+                      key={`${c.userRole}-${c.userName}`}
+                      type="button"
+                      onClick={() => setSelectedAuthor(active ? "all" : c.userName)}
+                      style={{
+                        padding: "5px 12px",
+                        borderRadius: "99px",
+                        fontSize: "12px",
+                        fontWeight: 600,
+                        cursor: "pointer",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "7px",
+                        backgroundColor: active
+                          ? c.userRole === "admin"
+                            ? "rgba(139, 92, 246, 0.25)"
+                            : "rgba(16, 185, 129, 0.22)"
+                          : "rgba(15, 23, 42, 0.7)",
+                        color: active ? "#ffffff" : "var(--text-secondary)",
+                        border: active
+                          ? c.userRole === "admin"
+                            ? "1px solid #8b5cf6"
+                            : "1px solid #10b981"
+                          : "1px solid var(--border-subtle)",
+                      }}
+                    >
+                      <span style={{ fontSize: "10.5px", opacity: 0.85 }}>
+                        {c.userRole === "admin" ? "Admin" : "User"}
+                      </span>
+                      <span>{c.userName}</span>
+                      <span
                         style={{
-                          padding: "6px 12px",
+                          padding: "1px 7px",
                           borderRadius: "99px",
-                          fontSize: "12px",
-                          fontWeight: 600,
-                          cursor: "pointer",
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "7px",
-                          backgroundColor: active
-                            ? c.userRole === "admin"
-                              ? "rgba(139, 92, 246, 0.25)"
-                              : "rgba(16, 185, 129, 0.22)"
-                            : "rgba(15, 23, 42, 0.7)",
-                          color: active ? "#ffffff" : "var(--text-secondary)",
-                          border: active
-                            ? c.userRole === "admin"
-                              ? "1px solid #8b5cf6"
-                              : "1px solid #10b981"
-                            : "1px solid var(--border-subtle)",
+                          fontSize: "11px",
+                          fontWeight: 700,
+                          backgroundColor: "rgba(255,255,255,0.14)",
+                          color: "#fff",
                         }}
                       >
-                        <span style={{ fontSize: "10.5px", opacity: 0.85 }}>
-                          {c.userRole === "admin" ? "Admin" : "User"}
-                        </span>
-                        <span>{c.userName}</span>
-                        <span
-                          style={{
-                            padding: "1px 7px",
-                            borderRadius: "99px",
-                            fontSize: "11px",
-                            fontWeight: 700,
-                            backgroundColor: "rgba(255,255,255,0.14)",
-                            color: "#fff",
-                          }}
-                        >
-                          {c.blogCount}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+                        {c.blogCount}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             )}
 
@@ -665,7 +793,7 @@ export function IntakeClient({
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search title, slug, sector, or author..."
+                  placeholder="Search contributor, title, slug, or sector..."
                   className="input-field"
                   style={{ paddingLeft: "36px" }}
                 />
@@ -766,10 +894,39 @@ export function IntakeClient({
             </div>
           </div>
 
-          {/* Blogs List */}
+          {/* Contributors Directory (default) or Flat Blogs List */}
           {filteredBlogs.length === 0 ? (
             <div className="card" style={{ padding: "36px", textAlign: "center", color: "var(--text-muted)", fontSize: "13.5px" }}>
-              No blogs match the selected contributor, role, or queue filter.
+              No contributors or blogs match your current filter.
+            </div>
+          ) : viewMode === "grouped" ? (
+            <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+              {groupedContributors.map((group) => (
+                <ContributorGroupCard
+                  key={group.key}
+                  userName={group.userName}
+                  userRole={group.userRole}
+                  blogs={group.blogs}
+                  expanded={
+                    expandedGroups.has(group.key) || searchQuery.trim().length > 0
+                  }
+                  selectedIds={selectedIds}
+                  getBlogStatus={getBlogStatus}
+                  importedMap={importedMap}
+                  frontendUrl={frontendUrl}
+                  busyId={busyId}
+                  bulkBusy={bulkBusy}
+                  onToggleExpand={() => handleToggleExpandGroup(group.key)}
+                  onSelectUserBlogs={handleSelectUserBlogs}
+                  onTakeAllForUser={handleTakeAllForUser}
+                  onRejectAllForUser={handleRejectAllForUser}
+                  onToggleSelect={handleToggleSelect}
+                  onPreview={setPreviewBlog}
+                  onTakeUpOne={handleTakeUpOne}
+                  onRejectOne={handleRejectOne}
+                  onRestoreOne={handleRestoreOne}
+                />
+              ))}
             </div>
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
@@ -803,9 +960,10 @@ export function IntakeClient({
           setServerSummary(usersSummary);
           setIsUnlocked(true);
           setSelectedIds(new Set());
+          setExpandedGroups(new Set());
           setNotice({
             type: "success",
-            text: `Loaded ${loadedBlogs.length} blog(s) from MasterAgents. All items are staged here waiting for your review.`,
+            text: `Loaded ${loadedBlogs.length} blog(s) across ${usersSummary.length || 1} contributor(s). Use "Take All Blogs" on any user/admin or expand to pick individually.`,
           });
         }}
       />

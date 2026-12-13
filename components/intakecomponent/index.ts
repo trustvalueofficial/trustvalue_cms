@@ -1,4 +1,5 @@
 export { IntakeClient } from "./IntakeClient";
+export { ContributorGroupCard } from "./ContributorGroupCard";
 export { PasscodeModal } from "./PasscodeModal";
 export { BlogPreviewModal } from "./BlogPreviewModal";
 export { MergeBlogsModal } from "./MergeBlogsModal";

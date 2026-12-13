@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSessionUser } from "../../../../../lib/backend-client";
-import { getBlogBySlug, saveBlog } from "../../../../../lib/backend-cms";
+import { listBlogs, saveBlog } from "../../../../../lib/backend-cms";
 import type { BlogPost, ContentStatus } from "../../../../../lib/types";
 import { triggerFrontendRevalidation } from "../../../../../lib/webhook";
 import type { MasterAgentBlog } from "../../../../../components/intakecomponent/types";
@@ -19,19 +19,32 @@ function cleanSlug(raw: string): string {
   return s.length >= 2 ? s : `article-${Date.now()}`;
 }
 
-async function resolveUniqueSlug(baseRaw: string, overwrite?: boolean): Promise<string> {
+function allocateUniqueSlug(
+  baseRaw: string,
+  usedSlugs: Set<string>,
+  overwrite?: boolean,
+): string {
   const base = cleanSlug(baseRaw);
-  if (overwrite) return base;
-
-  const first = await getBlogBySlug(base);
-  if (!first) return base;
-
-  for (let i = 2; i <= 50; i++) {
-    const candidate = `${base.slice(0, 175)}-${i}`;
-    const exists = await getBlogBySlug(candidate);
-    if (!exists) return candidate;
+  if (overwrite) {
+    usedSlugs.add(base);
+    return base;
   }
-  return `${base.slice(0, 165)}-${Date.now()}`;
+
+  if (!usedSlugs.has(base)) {
+    usedSlugs.add(base);
+    return base;
+  }
+
+  for (let i = 2; i <= 200; i++) {
+    const candidate = `${base.slice(0, 174)}-${i}`;
+    if (!usedSlugs.has(candidate)) {
+      usedSlugs.add(candidate);
+      return candidate;
+    }
+  }
+  const fallback = `${base.slice(0, 165)}-${Date.now()}`;
+  usedSlugs.add(fallback);
+  return fallback;
 }
 
 export async function POST(req: NextRequest) {
@@ -64,22 +77,26 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const existingBlogs = await listBlogs().catch(() => []);
+    const usedSlugs = new Set(existingBlogs.map((b) => b.slug));
+
     const targetStatus: ContentStatus = body.status || "published";
-    const imported: Array<{ sourceId: string; slug: string; sector: string; title: string }> = [];
+    const prepared: Array<{ item: MasterAgentBlog; blogToSave: BlogPost }> = [];
     const errors: string[] = [];
 
     for (const item of incoming) {
-      try {
-        const finalTitle = (item.title || "").trim().slice(0, 300);
-        if (finalTitle.length < 3) {
-          errors.push(`${item.slug || item.id}: Title must be at least 3 characters.`);
-          continue;
-        }
+      const finalTitle = (item.title || "").trim().slice(0, 300);
+      if (finalTitle.length < 3) {
+        errors.push(`${item.slug || item.id}: Title must be at least 3 characters.`);
+        continue;
+      }
 
-        const uniqueSlug = await resolveUniqueSlug(item.slug || finalTitle, body.overwrite);
-        const nowIso = new Date().toISOString();
+      const uniqueSlug = allocateUniqueSlug(item.slug || finalTitle, usedSlugs, body.overwrite);
+      const nowIso = new Date().toISOString();
 
-        const blogToSave: BlogPost = {
+      prepared.push({
+        item,
+        blogToSave: {
           slug: uniqueSlug,
           title: finalTitle,
           sector: cleanSlug(item.sector || "general"),
@@ -109,28 +126,33 @@ export async function POST(req: NextRequest) {
             keywords: (item.seo?.keywords || []).slice(0, 30),
             schemaType: item.seo?.schemaType || "Article",
           },
-        };
+        },
+      });
+    }
 
-        const saved = await saveBlog(blogToSave);
+    const imported: Array<{ sourceId: string; slug: string; sector: string; title: string }> = [];
+    const BATCH_SIZE = 4;
 
-        if (targetStatus === "published") {
-          await triggerFrontendRevalidation({
-            entityType: "blog",
-            slug: saved.slug,
-            action: "publish",
+    for (let i = 0; i < prepared.length; i += BATCH_SIZE) {
+      const batch = prepared.slice(i, i + BATCH_SIZE);
+      const results = await Promise.allSettled(
+        batch.map(async ({ item, blogToSave }) => {
+          const saved = await saveBlog(blogToSave);
+          return { item, blogToSave, saved };
+        }),
+      );
+
+      for (const r of results) {
+        if (r.status === "fulfilled") {
+          imported.push({
+            sourceId: r.value.item.id,
+            slug: r.value.saved.slug,
+            sector: r.value.saved.sector || r.value.blogToSave.sector,
+            title: r.value.saved.title,
           });
+        } else {
+          errors.push(r.reason instanceof Error ? r.reason.message : "Save failed");
         }
-
-        imported.push({
-          sourceId: item.id,
-          slug: saved.slug,
-          sector: saved.sector || blogToSave.sector,
-          title: saved.title,
-        });
-      } catch (err) {
-        errors.push(
-          `${item.title || item.slug}: ${err instanceof Error ? err.message : "Save failed"}`,
-        );
       }
     }
 
@@ -142,6 +164,18 @@ export async function POST(req: NextRequest) {
           errors,
         },
         { status: 400 },
+      );
+    }
+
+    if (targetStatus === "published") {
+      await Promise.allSettled(
+        imported.map((imp) =>
+          triggerFrontendRevalidation({
+            entityType: "blog",
+            slug: imp.slug,
+            action: "publish",
+          }),
+        ),
       );
     }
 
