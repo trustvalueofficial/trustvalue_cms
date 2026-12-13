@@ -1,4 +1,4 @@
-import { getProviderBySlug, listSectors, listOfferings } from "../../../../lib/storage";
+import { getProviderBySlug, listSectors, listOfferings } from "../../../../lib/backend-cms";
 import { ProviderEditorClient } from "./ProviderEditorClient";
 
 type Props = {
@@ -17,9 +17,12 @@ export default async function ProviderEditorPage({ params, searchParams }: Props
   const missingKeys = sp.missing ? sp.missing.split(",") : [];
   const targetSector = sp.sector;
 
-  const initialProvider = slug === "new" ? null : getProviderBySlug(slug);
-  const sectors = listSectors().map((s) => ({ slug: s.slug, name: s.name, icon: s.icon }));
-  const allOfferings = listOfferings();
+  const [initialProvider, rawSectors, allOfferings] = await Promise.all([
+    slug === "new" ? Promise.resolve(null) : getProviderBySlug(slug),
+    listSectors(),
+    listOfferings(),
+  ]);
+  const sectors = rawSectors.map((s) => ({ slug: s.slug, name: s.name, icon: s.icon }));
   const linkedOfferings = slug === "new" ? [] : allOfferings.filter((o) => o.provider === slug);
 
   return (

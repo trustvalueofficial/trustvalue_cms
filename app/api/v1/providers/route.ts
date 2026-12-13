@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { listProviders, saveProvider } from "../../../../lib/storage";
+import { listProviders, saveProvider } from "../../../../lib/backend-cms";
 import { Provider } from "../../../../lib/types";
 import { triggerFrontendRevalidation } from "../../../../lib/webhook";
 
 export async function GET() {
-  const providers = listProviders();
+  const providers = await listProviders();
   return NextResponse.json({
     data: providers,
     meta: {
@@ -30,14 +30,17 @@ export async function POST(req: NextRequest) {
       type: body.type?.trim() || "Brand",
       parentGroup: body.parentGroup?.trim() || undefined,
       website: body.website?.trim() || undefined,
-      sectors: body.sectors && Object.keys(body.sectors).length > 0 ? body.sectors : {
-        banking: {
-          description: `Audited institutional profile for ${body.name}`,
-        }
-      },
+      sectors:
+        body.sectors && Object.keys(body.sectors).length > 0
+          ? body.sectors
+          : {
+              banking: {
+                description: `Audited institutional profile for ${body.name}`,
+              },
+            },
     };
 
-    saveProvider(normalized, "Admin");
+    const saved = await saveProvider(normalized);
 
     await triggerFrontendRevalidation({
       entityType: "provider",
@@ -48,12 +51,15 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       {
         success: true,
-        message: `Provider brand "${normalized.name}" (${normalized.slug}) created successfully.`,
-        data: normalized,
+        message: `Provider brand "${saved.name}" (${saved.slug}) saved to SQL successfully.`,
+        data: saved,
       },
-      { status: 201 }
+      { status: 201 },
     );
-  } catch (e: any) {
-    return NextResponse.json({ error: e.message }, { status: 500 });
+  } catch (e: unknown) {
+    return NextResponse.json(
+      { error: e instanceof Error ? e.message : "Failed to save provider" },
+      { status: 500 },
+    );
   }
 }

@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getHomePageContent, saveHomePageContent } from "../../../../../lib/storage";
+import { getHomePageContent, saveHomePageContent } from "../../../../../lib/backend-cms";
 import { HomePageContent } from "../../../../../lib/types";
 import { triggerFrontendRevalidation } from "../../../../../lib/webhook";
 
 export async function GET() {
-  const content = getHomePageContent();
+  const content = await getHomePageContent();
   return NextResponse.json(
     {
       data: content,
@@ -31,7 +31,7 @@ export async function PUT(req: NextRequest) {
       );
     }
 
-    const saved = saveHomePageContent(body, "Admin");
+    const saved = await saveHomePageContent(body);
     if (!saved) {
       return NextResponse.json(
         { error: "Failed to persist homepage content" },

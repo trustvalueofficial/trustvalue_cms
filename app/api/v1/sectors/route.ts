@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { listSectors, saveSector } from "../../../../lib/storage";
+import { listSectors, saveSector } from "../../../../lib/backend-cms";
 import { SectorConfig } from "../../../../lib/types";
 import { triggerFrontendRevalidation } from "../../../../lib/webhook";
 
 export async function GET() {
-  const sectors = listSectors();
+  const sectors = await listSectors();
   return NextResponse.json({
     data: sectors,
     meta: {
@@ -35,26 +35,29 @@ export async function POST(req: NextRequest) {
       attributes: [],
       categories: [{ slug: "general", name: "General Services" }],
       ...body,
-      status: "published",
+      status: body.status || "published",
     };
 
-    saveSector(normalized, "Admin");
+    const saved = await saveSector(normalized);
 
     await triggerFrontendRevalidation({
       entityType: "sector",
-      slug: normalized.slug,
+      slug: saved.slug,
       action: "create",
     });
 
     return NextResponse.json(
       {
         success: true,
-        message: `Sector ${normalized.name} (${normalized.slug}) created successfully.`,
-        data: normalized,
+        message: `Sector ${saved.name} (${saved.slug}) saved to SQL successfully.`,
+        data: saved,
       },
-      { status: 201 }
+      { status: 201 },
     );
-  } catch (e: any) {
-    return NextResponse.json({ error: e.message }, { status: 500 });
+  } catch (e: unknown) {
+    return NextResponse.json(
+      { error: e instanceof Error ? e.message : "Failed to save sector" },
+      { status: 500 },
+    );
   }
 }

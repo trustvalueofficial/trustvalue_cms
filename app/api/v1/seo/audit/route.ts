@@ -1,18 +1,34 @@
 import { NextResponse } from "next/server";
-import { auditAllSitePages } from "../../../../../lib/seo-blueprint-engine";
-import { getSeoConfig } from "../../../../../lib/storage";
+import { auditAllSitePagesFromData } from "../../../../../lib/seo-blueprint-engine";
+import {
+  getSeoConfig,
+  listBlogs,
+  listOfferings,
+  listProviders,
+  listSectorCategories,
+  listSectors,
+} from "../../../../../lib/backend-cms";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
-    const config = getSeoConfig();
+    const [config, blogs, sectors, categories, providers, offerings] = await Promise.all([
+      getSeoConfig(),
+      listBlogs(),
+      listSectors(),
+      listSectorCategories(),
+      listProviders(),
+      listOfferings(),
+    ]);
     const baseUrl = config.canonicalBase || "https://trustvalue.ai";
 
-    const { pages, stats } = auditAllSitePages(baseUrl);
+    const { pages, stats } = auditAllSitePagesFromData(
+      { blogs, sectors, categories, providers, offerings },
+      baseUrl,
+    );
 
-    // Optional query filtering
     const type = searchParams.get("type");
     const sector = searchParams.get("sector");
 
@@ -30,14 +46,13 @@ export async function GET(request: Request) {
       stats,
       data: filteredPages,
     });
-  } catch (error: any) {
-    console.error("Error generating SEO audit:", error);
+  } catch (error: unknown) {
     return NextResponse.json(
       {
         success: false,
-        error: error?.message || "Failed to generate SEO audit report",
+        error: error instanceof Error ? error.message : "Failed to generate SEO audit report",
       },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }

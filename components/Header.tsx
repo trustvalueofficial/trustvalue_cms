@@ -1,6 +1,7 @@
 "use client";
 
-import { Search, Bell, Sparkles, CheckCircle2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Sparkles, Database } from "lucide-react";
 
 interface HeaderProps {
   title?: string;
@@ -8,6 +9,14 @@ interface HeaderProps {
 }
 
 export function Header({ title = "Editorial Dashboard", subtitle = "TrustValue Headless Engine" }: HeaderProps) {
+  const [apiStatus, setApiStatus] = useState<"checking" | "connected" | "offline">("checking");
+
+  useEffect(() => {
+    fetch("/api/backend/health/ready")
+      .then((r) => setApiStatus(r.ok ? "connected" : "offline"))
+      .catch(() => setApiStatus("offline"));
+  }, []);
+
   return (
     <header style={{
       height: "70px",
@@ -33,21 +42,25 @@ export function Header({ title = "Editorial Dashboard", subtitle = "TrustValue H
       </div>
 
       <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
-        {/* Status Pill */}
+        {/* Backend + Local SQL Status Pill */}
         <div style={{
           display: "inline-flex",
           alignItems: "center",
           gap: "6px",
           padding: "6px 12px",
           borderRadius: "99px",
-          backgroundColor: "rgba(16,185,129,0.1)",
-          border: "1px solid rgba(16,185,129,0.25)",
-          color: "#34d399",
+          backgroundColor: apiStatus === "offline" ? "rgba(244,63,94,0.1)" : "rgba(16,185,129,0.1)",
+          border: apiStatus === "offline" ? "1px solid rgba(244,63,94,0.3)" : "1px solid rgba(16,185,129,0.25)",
+          color: apiStatus === "offline" ? "#fda4af" : "#34d399",
           fontSize: "12px",
           fontWeight: 500,
         }}>
-          <span style={{ width: "8px", height: "8px", borderRadius: "50%", backgroundColor: "#10b981" }} />
-          Frontend Sync: Connected (Port 3000)
+          <Database size={13} />
+          {apiStatus === "connected"
+            ? "Backend API + Local SQL: Connected"
+            : apiStatus === "offline"
+            ? "Backend API: Offline"
+            : "Checking Backend API..."}
         </div>
 
         {/* Subdomain Pill */}

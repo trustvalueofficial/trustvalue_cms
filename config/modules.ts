@@ -208,6 +208,17 @@ export const CMS_MODULES: CMSModule[] = [
     status: "active",
   },
   {
+    id: "masteragents_intake",
+    label: "MasterAgents Intake",
+    href: "/dashboard/intake",
+    iconName: "Database",
+    group: "system",
+    badge: "Passcode",
+    minRole: "superadmin",
+    description: "Unlock, filter, merge, reject, and take up staged blogs from MasterAgents API",
+    status: "active",
+  },
+  {
     id: "settings",
     label: "Settings & Subdomain",
     href: "/dashboard/settings",

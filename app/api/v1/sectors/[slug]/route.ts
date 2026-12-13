@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSectorBySlug, saveSector, deleteSector, listOfferings, listProviders } from "../../../../../lib/storage";
+import { deleteSector, getSectorBySlug, listOfferings, saveSector } from "../../../../../lib/backend-cms";
 import { triggerFrontendRevalidation } from "../../../../../lib/webhook";
 
 type Context = { params: Promise<{ slug: string }> };
 
-export async function GET(req: NextRequest, { params }: Context) {
+export async function GET(_req: NextRequest, { params }: Context) {
   const { slug } = await params;
-  const sector = getSectorBySlug(slug);
+  const sector = await getSectorBySlug(slug);
   if (!sector) {
     return NextResponse.json({ error: `Sector ${slug} not found` }, { status: 404 });
   }
@@ -17,10 +17,8 @@ export async function PUT(req: NextRequest, { params }: Context) {
   const { slug } = await params;
   try {
     const body = await req.json();
-    const updated = { ...body, slug };
-    saveSector(updated, "API_Client");
+    const saved = await saveSector({ ...body, slug });
 
-    // trigger frontend on-demand revalidation
     await triggerFrontendRevalidation({
       entityType: "sector",
       slug,
@@ -29,11 +27,14 @@ export async function PUT(req: NextRequest, { params }: Context) {
 
     return NextResponse.json({
       success: true,
-      message: `Sector ${slug} updated and revalidation dispatched.`,
-      data: updated,
+      message: `Sector ${slug} updated in SQL and revalidation dispatched.`,
+      data: saved,
     });
-  } catch (e: any) {
-    return NextResponse.json({ error: e.message }, { status: 500 });
+  } catch (e: unknown) {
+    return NextResponse.json(
+      { error: e instanceof Error ? e.message : "Failed to update sector" },
+      { status: 500 },
+    );
   }
 }
 
@@ -42,23 +43,22 @@ export async function DELETE(req: NextRequest, { params }: Context) {
   const { searchParams } = new URL(req.url);
   const force = searchParams.get("force") === "true";
 
-  // Safety check: does this sector have offerings?
-  const offerings = listOfferings(slug);
+  const offerings = await listOfferings(slug);
   if (offerings.length > 0 && !force) {
     return NextResponse.json(
       {
         error: `Cannot delete sector "${slug}" — it has ${offerings.length} active offering(s). Pass ?force=true to override.`,
         offeringsCount: offerings.length,
       },
-      { status: 409 }
+      { status: 409 },
     );
   }
 
-  const deleted = deleteSector(slug, "Admin");
+  const deleted = await deleteSector(slug);
   if (!deleted) {
     return NextResponse.json(
       { error: `Sector "${slug}" not found or already deleted.` },
-      { status: 404 }
+      { status: 404 },
     );
   }
 
@@ -70,6 +70,6 @@ export async function DELETE(req: NextRequest, { params }: Context) {
 
   return NextResponse.json({
     success: true,
-    message: `Sector "${slug}" permanently deleted.`,
+    message: `Sector "${slug}" permanently deleted from SQL.`,
   });
 }

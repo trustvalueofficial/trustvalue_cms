@@ -1,14 +1,16 @@
-import { listOfferings, listProviders, listSectors } from "../../../lib/storage";
+import { listOfferings, listProviders, listSectors } from "../../../lib/backend-cms";
 import { OfferingsClient } from "./OfferingsClient";
 
 export const metadata = {
   title: "Products & Plans — TrustValue CMS",
 };
 
-export default function OfferingsPage() {
-  const offerings = listOfferings();
-  const providers = listProviders();
-  const sectors = listSectors();
+export default async function OfferingsPage() {
+  const [offerings, providers, sectors] = await Promise.all([
+    listOfferings(),
+    listProviders(),
+    listSectors(),
+  ]);
 
   // Attach provider name to offerings
   const enrichedOfferings = offerings.map((o) => {

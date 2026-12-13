@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { listBlogs, saveBlog } from "../../../../lib/storage";
+import { getBlogBySlug, listBlogs, saveBlog } from "../../../../lib/backend-cms";
 import { BlogPost } from "../../../../lib/types";
 import { triggerFrontendRevalidation } from "../../../../lib/webhook";
 
@@ -22,31 +22,25 @@ export async function GET(req: NextRequest) {
   const pageParam = searchParams.get("page");
   const limitParam = searchParams.get("limit");
 
-  let blogs = listBlogs();
+  let blogs = await listBlogs();
 
-  // 1. Status Filter (default all if status omitted, or filter by specific status)
   if (status && status !== "all") {
     blogs = blogs.filter((b) => b.status === status);
   }
-
-  // 2. Sector Filter
   if (sector && sector !== "all") {
     blogs = blogs.filter((b) => b.sector?.toLowerCase() === sector.toLowerCase());
   }
-
-  // 3. Search Filter
   if (search) {
     blogs = blogs.filter(
       (b) =>
         b.title?.toLowerCase().includes(search) ||
         b.summary?.toLowerCase().includes(search) ||
-        b.slug?.toLowerCase().includes(search)
+        b.slug?.toLowerCase().includes(search),
     );
   }
 
   const total = blogs.length;
 
-  // 4. High-Volume Pagination for 10K+ articles
   if (pageParam || limitParam) {
     const page = Math.max(1, parseInt(pageParam || "1", 10));
     const limit = Math.min(1000, Math.max(1, parseInt(limitParam || "50", 10)));
@@ -69,7 +63,7 @@ export async function GET(req: NextRequest) {
           "Access-Control-Allow-Origin": "*",
           "Cache-Control": "public, s-maxage=60, stale-while-revalidate=300",
         },
-      }
+      },
     );
   }
 
@@ -89,7 +83,7 @@ export async function GET(req: NextRequest) {
         "Access-Control-Allow-Origin": "*",
         "Cache-Control": "public, s-maxage=60, stale-while-revalidate=300",
       },
-    }
+    },
   );
 }
 
@@ -100,12 +94,22 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Slug and title are required" }, { status: 400 });
     }
 
-    saveBlog(body, "API_Client");
+    const existing = await getBlogBySlug(body.slug);
+    if (existing) {
+      return NextResponse.json(
+        {
+          error: `An article with URL slug "${existing.slug}" already exists. Choose a unique slug instead of overwriting it.`,
+        },
+        { status: 409 },
+      );
+    }
 
-    if (body.status === "published") {
+    const saved = await saveBlog(body);
+
+    if (saved.status === "published") {
       await triggerFrontendRevalidation({
         entityType: "blog",
-        slug: body.slug,
+        slug: saved.slug,
         action: "publish",
       });
     }
@@ -113,16 +117,18 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       {
         success: true,
-        data: body,
+        data: saved,
       },
       {
         status: 201,
         headers: {
           "Access-Control-Allow-Origin": "*",
         },
-      }
+      },
     );
-  } catch (e: any) {
-    return NextResponse.json({ error: e.message }, { status: 500 });
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : "Failed to save blog";
+    const status = msg.toLowerCase().includes("authentication") ? 401 : msg.toLowerCase().includes("permission") ? 403 : 500;
+    return NextResponse.json({ error: msg }, { status });
   }
 }

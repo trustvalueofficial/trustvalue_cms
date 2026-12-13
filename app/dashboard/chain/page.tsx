@@ -1,7 +1,7 @@
-import { listAuditLogs } from "../../../lib/storage";
+import { listAuditLogs } from "../../../lib/backend-cms";
 import { ChainClient } from "./ChainClient";
 
-export default function GovernanceChainPage() {
-  const auditLogs = listAuditLogs();
+export default async function GovernanceChainPage() {
+  const auditLogs = await listAuditLogs();
   return <ChainClient auditLogs={auditLogs} />;
 }

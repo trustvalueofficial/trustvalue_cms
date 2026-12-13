@@ -1,4 +1,4 @@
-import { getBlogBySlug } from "../../../../lib/storage";
+import { getBlogBySlug } from "../../../../lib/backend-cms";
 import { BlogEditorClient } from "./BlogEditorClient";
 
 type Props = {
@@ -11,7 +11,7 @@ export default async function BlogEditorPage({ params, searchParams }: Props) {
   const sParams = searchParams ? await searchParams : {};
   const highlightMissing = sParams.highlightMissing === "true";
   const missingKeys = sParams.missing ? sParams.missing.split(",") : [];
-  const initialPost = slug === "new" ? null : getBlogBySlug(slug);
+  const initialPost = slug === "new" ? null : await getBlogBySlug(slug);
 
   return (
     <BlogEditorClient

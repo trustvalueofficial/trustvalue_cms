@@ -51,6 +51,14 @@ export function BlogEditorClient({
   const router = useRouter();
   const [currentUser] = useState(() => getCurrentUser());
   const isNew = slug === "new";
+  const [slugEdited, setSlugEdited] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  const slugifyTitle = (value: string) =>
+    value
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "");
 
   const [isHighlightActive] = useState(() => {
     if (highlightMissing) return true;
@@ -82,8 +90,8 @@ export function BlogEditorClient({
       return { ...initialPost, faqData: normalizedFaqs };
     }
     return {
-      slug: "new-regulatory-guide",
-      title: "New Consumer Regulatory Guide & Analysis",
+      slug: "",
+      title: "",
       sector: "insurance",
       categoryName: "Insurance & Risk Protection",
       categorySlug: "insurance",
@@ -162,6 +170,19 @@ export function BlogEditorClient({
   };
 
   const handleFieldChange = (key: keyof BlogPost, val: any) => {
+    if (key === "slug") {
+      if (isNew) setSlugEdited(true);
+      setPost((prev) => ({ ...prev, slug: val }));
+      return;
+    }
+    if (key === "title" && isNew && !slugEdited) {
+      setPost((prev) => ({
+        ...prev,
+        title: val,
+        slug: slugifyTitle(String(val ?? "")),
+      }));
+      return;
+    }
     setPost((prev) => ({ ...prev, [key]: val }));
   };
 
@@ -391,10 +412,27 @@ export function BlogEditorClient({
   };
 
   const handleSave = async (targetStatus?: ContentStatus) => {
+    setSaveError(null);
+    const derivedSlug = (isNew ? post.slug || slugifyTitle(post.title) : post.slug)
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+
+    if (!post.title.trim()) {
+      setSaveError("Article title is required.");
+      return;
+    }
+    if (!derivedSlug) {
+      setSaveError("URL slug is required (e.g. section-45-claim-guide).");
+      return;
+    }
+
     setIsSaving(true);
     const finalStatus = targetStatus || post.status;
     const updatedPost: BlogPost = {
       ...post,
+      slug: derivedSlug,
       status: finalStatus,
       publishedAt:
         finalStatus === "published"
@@ -406,31 +444,36 @@ export function BlogEditorClient({
     };
 
     try {
-      if (isNew) {
-        await fetch("/api/v1/blogs", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(updatedPost),
-        });
-      } else {
-        await fetch(`/api/v1/blogs/${updatedPost.slug}`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(updatedPost),
-        });
+      const res = isNew
+        ? await fetch("/api/v1/blogs", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(updatedPost),
+          })
+        : await fetch(`/api/v1/blogs/${updatedPost.slug}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(updatedPost),
+          });
+
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setSaveError(json.error || json.message || `Failed to save article (${res.status})`);
+        setIsSaving(false);
+        return;
       }
-    } catch {
-      // ignore
-    }
 
-    setPost(updatedPost);
-
-    setTimeout(() => {
+      const savedSlug = json.data?.slug || updatedPost.slug;
+      setPost({ ...updatedPost, slug: savedSlug });
       setIsSaving(false);
       if (isNew) {
-        router.push(`/dashboard/blogs/${updatedPost.slug}`);
+        router.push(`/dashboard/blogs/${savedSlug}`);
       }
-    }, 600);
+      router.refresh();
+    } catch (err: unknown) {
+      setSaveError(err instanceof Error ? err.message : "Network error while saving article");
+      setIsSaving(false);
+    }
   };
 
   const handleDelete = async () => {
@@ -695,6 +738,7 @@ export function BlogEditorClient({
                     value={post.slug}
                     disabled={!isNew}
                     onChange={(e) => handleFieldChange("slug", e.target.value)}
+                    placeholder="auto-generated-from-title"
                     className="input-field"
                     style={{ fontFamily: "monospace" }}
                   />
@@ -1432,6 +1476,20 @@ export function BlogEditorClient({
             <hr style={{ border: "none", borderTop: "1px solid var(--border-subtle)", margin: "8px 0" }} />
 
             {/* Dynamic Publishing & Edit Actions */}
+            {saveError && (
+              <div
+                style={{
+                  padding: "10px 12px",
+                  borderRadius: "8px",
+                  backgroundColor: "rgba(244, 63, 94, 0.12)",
+                  border: "1px solid rgba(244, 63, 94, 0.35)",
+                  color: "#fda4af",
+                  fontSize: "12.5px",
+                }}
+              >
+                {saveError}
+              </div>
+            )}
             <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
               {post.status === "published" ? (
                 <>

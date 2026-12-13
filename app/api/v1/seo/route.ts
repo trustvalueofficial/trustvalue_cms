@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSeoConfig, saveSeoConfig } from "../../../../lib/storage";
+import { getSeoConfig, saveSeoConfig } from "../../../../lib/backend-cms";
 import { triggerFrontendRevalidation } from "../../../../lib/webhook";
 
 export async function OPTIONS() {
@@ -14,7 +14,7 @@ export async function OPTIONS() {
 }
 
 export async function GET() {
-  const config = getSeoConfig();
+  const config = await getSeoConfig();
   return NextResponse.json(
     { success: true, data: config },
     {
@@ -29,7 +29,7 @@ export async function GET() {
 export async function PUT(req: NextRequest) {
   try {
     const body = await req.json();
-    const updated = saveSeoConfig(body, "SEO_Admin");
+    const updated = await saveSeoConfig(body);
 
     await triggerFrontendRevalidation({
       entityType: "seo",

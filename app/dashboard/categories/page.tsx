@@ -1,4 +1,4 @@
-import { listSectorCategories, listSectors } from "../../../lib/storage";
+import { listSectorCategories, listSectors } from "../../../lib/backend-cms";
 import SectorCategoriesClient from "./SectorCategoriesClient";
 
 type Props = {
@@ -15,8 +15,11 @@ export default async function CategoriesPage({ searchParams }: Props) {
   const highlightMissing = sp.highlightMissing === "true";
   const missingKeys = sp.missing ? sp.missing.split(",") : [];
 
-  const categories = listSectorCategories();
-  const sectors = listSectors().map((s) => ({
+  const [categories, rawSectors] = await Promise.all([
+    listSectorCategories(),
+    listSectors(),
+  ]);
+  const sectors = rawSectors.map((s) => ({
     slug: s.slug,
     name: s.name,
     categories: (s.categories || []).map((c) => ({ slug: c.slug, name: c.name })),

@@ -1,14 +1,16 @@
-import { listSectors, listProviders, listOfferings } from "../../../lib/storage";
+import { listSectors, listProviders, listOfferings } from "../../../lib/backend-cms";
 import { SectorsClient } from "./SectorsClient";
 
 export const metadata = {
   title: "Sectors Taxonomy — TrustValue CMS",
 };
 
-export default function SectorsPage() {
-  const sectors = listSectors();
-  const providers = listProviders();
-  const offerings = listOfferings();
+export default async function SectorsPage() {
+  const [sectors, providers, offerings] = await Promise.all([
+    listSectors(),
+    listProviders(),
+    listOfferings(),
+  ]);
 
   // Attach relational metrics to each sector
   const enrichedSectors = sectors.map((s) => {

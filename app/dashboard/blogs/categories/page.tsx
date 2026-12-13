@@ -1,11 +1,11 @@
-import { listBlogCategories } from "../../../../lib/storage";
+import { listBlogCategories } from "../../../../lib/backend-cms";
 import { CategoriesClient } from "./CategoriesClient";
 
 export const metadata = {
   title: "Blog Categories — TrustValue CMS",
 };
 
-export default function CategoriesPage() {
-  const categories = listBlogCategories();
+export default async function CategoriesPage() {
+  const categories = await listBlogCategories();
   return <CategoriesClient initialCategories={categories} />;
 }
